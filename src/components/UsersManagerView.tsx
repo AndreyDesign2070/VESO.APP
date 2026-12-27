@@ -1,0 +1,754 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Users,
+  Plus,
+  Search,
+  Download,
+  Edit3,
+  Trash2,
+  RotateCcw,
+  Save,
+  X,
+  Share2,
+  CheckCircle2,
+  AlertTriangle,
+  KeyRound,
+  Copy,
+  ShieldCheck,
+} from 'lucide-react';
+import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
+import { PasswordInput } from './PasswordInput';
+import type { CollaboratorPartner, PublicUser, UserRole } from '../lib/types';
+
+const SKIN_CONDITIONS = ['Psoriasis', 'Vitíligo', 'Dermatitis atópica', 'Melasma', 'Acné'];
+
+interface UsersManagerViewProps {
+  currentUser: PublicUser;
+  users: PublicUser[];
+  collaborators: CollaboratorPartner[];
+  onRefresh: () => void;
+}
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  superadmin: 'SuperAdmin',
+  admin: 'Admin',
+  gerente: 'Gerente',
+  empleado: 'Empleado',
+  colaborador: 'Colaborador',
+  paciente: 'Paciente',
+};
+
+export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
+  currentUser,
+  users,
+  collaborators,
+  onRefresh,
+}) => {
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'todos' | 'inactivos' | UserRole>('todos');
+  const [showCreate, setShowCreate] = useState(false);
+  const [editing, setEditing] = useState<PublicUser | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [protectedAlert, setProtectedAlert] = useState<string | null>(null);
+
+  const isSuperAdminAccount = (u: PublicUser) =>
+    u.role === 'superadmin' || u.id === 'usr_superadmin_andrey' || (u.username || '').trim().toUpperCase() === 'ANDREY';
+
+  // Campos de creación
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState<UserRole>('paciente');
+  const [collaboratorId, setCollaboratorId] = useState('');
+  const [isVip, setIsVip] = useState(false);
+  const [diseasesText, setDiseasesText] = useState('');
+
+  // Campos de edición
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editNationalId, setEditNationalId] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('paciente');
+  const [editVip, setEditVip] = useState(false);
+  const [editCollabId, setEditCollabId] = useState('');
+  const [editPassword, setEditPassword] = useState('');
+  const [editDiseases, setEditDiseases] = useState('');
+
+  // Modal de clave provisional generada una sola vez
+  const [resetResult, setResetResult] = useState<{ username: string; fullName: string; provisionalPassword: string } | null>(null);
+  const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
+
+  const filtered = useMemo(() => {
+    return users.filter((u) => {
+      if (roleFilter === 'inactivos') {
+        if (!u.deletedAt) return false;
+      } else {
+        if (u.deletedAt) return false;
+        if (roleFilter !== 'todos' && u.role !== roleFilter) return false;
+      }
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return (
+        u.fullName.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        (u.email && u.email.toLowerCase().includes(q)) ||
+        u.phone.toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, roleFilter]);
+
+  const counts = useMemo(() => {
+    const active = users.filter((u) => !u.deletedAt);
+    return {
+      total: active.length,
+      superadmin: active.filter((u) => u.role === 'superadmin').length,
+      admin: active.filter((u) => u.role === 'admin').length,
+      gerente: active.filter((u) => u.role === 'gerente').length,
+      empleado: active.filter((u) => u.role === 'empleado').length,
+      colaborador: active.filter((u) => u.role === 'colaborador').length,
+      paciente: active.filter((u) => u.role === 'paciente').length,
+      inactivos: users.filter((u) => Boolean(u.deletedAt)).length,
+    };
+  }, [users]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const diseases = diseasesText
+        .split(/[,;\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await apiRequest('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username,
+          fullName,
+          email: '',
+          phone,
+          nationalId: nationalId.trim(),
+          password,
+          role,
+          collaboratorId: role === 'colaborador' ? collaboratorId || null : null,
+          isVip,
+          diseases: role === 'paciente' ? diseases : [],
+        }),
+      });
+      setUsername('');
+      setFullName('');
+      setPhone('');
+      setNationalId('');
+      setPassword('');
+      setDiseasesText('');
+      setIsVip(false);
+      setCollaboratorId('');
+      setShowCreate(false);
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: 'Usuario creado correctamente con contraseña cifrada.' });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo crear el usuario.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEdit = (u: PublicUser) => {
+    setEditing(u);
+    setEditFullName(u.fullName);
+    setEditPhone(u.phone);
+    setEditNationalId(u.nationalId || u.formResponses?.cedula || '');
+    setEditRole(u.role);
+    setEditVip(u.isVip);
+    setEditCollabId(u.collaboratorId || '');
+    setEditPassword('');
+    setEditDiseases((u.diseases || []).join(', '));
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const payload: Record<string, unknown> = {
+        fullName: editFullName,
+        phone: editPhone,
+        nationalId: editNationalId.trim(),
+        role: editRole,
+        isVip: editVip,
+        collaboratorId: editRole === 'colaborador' ? editCollabId || null : null,
+        diseases: editRole === 'paciente'
+          ? editDiseases
+              .split(/[,;\n]/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [],
+      };
+      if (editPassword.trim().length >= 6) {
+        payload.newPassword = editPassword.trim();
+      }
+      await apiRequest(`/api/users/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      setEditing(null);
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: `Cambios guardados para ${editFullName}.` });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo actualizar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivate = async (u: PublicUser) => {
+    if (isSuperAdminAccount(u)) {
+      const msg = 'No se puede eliminar cuenta de SuperAdmin.';
+      setFeedback({ ok: false, text: msg });
+      setProtectedAlert(msg);
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/users/${u.id}`, { method: 'DELETE' });
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: `${u.fullName} fue desactivado (borrado lógico recuperable).` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo desactivar.';
+      setFeedback({ ok: false, text: msg });
+      if (msg.toLowerCase().includes('superadmin')) {
+        setProtectedAlert(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestore = async (u: PublicUser) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/users/${u.id}/restore`, { method: 'POST' });
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: `${u.fullName} fue restaurado y está activo nuevamente.` });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo restaurar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (u: PublicUser) => {
+    if (isSuperAdminAccount(u)) {
+      const msg = 'Esta cuenta de SuperAdmin no se puede eliminar ni restablecer.';
+      setFeedback({ ok: false, text: msg });
+      setProtectedAlert(msg);
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ provisionalPassword: string }>(`/api/users/${u.id}/reset-password`, {
+        method: 'POST',
+      });
+      setResetResult({
+        username: u.username,
+        fullName: u.fullName,
+        provisionalPassword: res.provisionalPassword,
+      });
+      clearETagCache('/api/users');
+      onRefresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo restablecer la contraseña.';
+      setFeedback({ ok: false, text: msg });
+      if (msg.toLowerCase().includes('superadmin')) {
+        setProtectedAlert(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 veso-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#412a56] text-white">
+            <Users className="h-5 w-5 text-[#e290a5]" />
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold tracking-tight text-[#412a56]">Usuarios</h2>
+            <p className="text-xs text-[#1d1822]/70">
+              Administra todos los roles, accesos, membresías VIP, contraseñas y cuentas inactivas.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => downloadAuthenticatedCsv('pacientes')}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#e5dce9] bg-white px-3.5 text-xs font-semibold text-[#412a56] cursor-pointer"
+          >
+            <Download className="h-4 w-4 text-[#e290a5]" />
+            Exportar CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate((p) => !p)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white hover:bg-[#352147] cursor-pointer"
+          >
+            <Plus className="h-4 w-4 text-[#e290a5]" />
+            Nuevo usuario
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${
+            feedback.ok
+              ? 'bg-[#412a56] text-white'
+              : 'border border-[#e290a5] bg-[#fdf4f6] text-[#412a56]'
+          }`}
+        >
+          {feedback.ok ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#e290a5]" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#412a56]" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Resumen por rol */}
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+        {[
+          { k: 'todos', label: 'Activos', n: counts.total },
+          { k: 'superadmin', label: 'SuperAdmin', n: counts.superadmin },
+          { k: 'admin', label: 'Admin', n: counts.admin },
+          { k: 'gerente', label: 'Gerente', n: counts.gerente },
+          { k: 'empleado', label: 'Empleado', n: counts.empleado },
+          { k: 'colaborador', label: 'Colaborador', n: counts.colaborador },
+          { k: 'paciente', label: 'Pacientes', n: counts.paciente },
+        ].map((item) => (
+          <button
+            key={item.k}
+            type="button"
+            onClick={() => setRoleFilter(item.k as typeof roleFilter)}
+            className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
+              roleFilter === item.k
+                ? 'border-[#412a56] bg-[#412a56] text-white'
+                : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5]'
+            }`}
+          >
+            <p className="text-xl font-bold tabular-nums">{item.n}</p>
+            <p className={`text-[11px] font-semibold ${roleFilter === item.k ? 'text-[#e290a5]' : 'text-[#1d1822]/65'}`}>
+              {item.label}
+            </p>
+          </button>
+        ))}
+      </div>
+
+      {/* Buscador y filtro de inactivos */}
+      <div className="flex flex-wrap gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#412a56]/60" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nombre, usuario o teléfono…"
+            className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] bg-white pl-10 pr-4 text-sm focus:border-[#412a56] focus:outline-none"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'inactivos' ? 'todos' : 'inactivos')}
+          className={`min-h-[44px] rounded-xl px-4 text-xs font-semibold cursor-pointer ${
+            roleFilter === 'inactivos'
+              ? 'bg-[#e290a5] text-[#412a56]'
+              : 'border border-[#e5dce9] bg-white text-[#412a56]'
+          }`}
+        >
+          Inactivos ({counts.inactivos})
+        </button>
+      </div>
+
+      {/* Formulario de alta */}
+      {showCreate && (
+        <form onSubmit={handleCreate} className="space-y-3 rounded-3xl border border-[#e5dce9] bg-[#fdf4f6] p-5 veso-fade-in">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-[#412a56]">Crear nuevo usuario</h3>
+            <button type="button" onClick={() => setShowCreate(false)} className="text-[#412a56]" aria-label="Cerrar">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">1. Nombre completo *</label>
+              <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ej: Ana García" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">2. Usuario único *</label>
+              <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Sin espacios (ej: ana.garcia)" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">3. Cédula</label>
+              <input value={nationalId} onChange={(e) => setNationalId(e.target.value)} placeholder="Ej: 1712345678" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">4. Teléfono</label>
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+593 99 000 0000" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">5. Contraseña (mín. 6) *</label>
+              <PasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Contraseña segura" wrapperClassName="mt-1" className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white pl-3 text-sm focus:border-[#412a56] focus:outline-none" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">6. Rol *</label>
+              <select
+                value={role}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  setRole(nextRole);
+                  if (nextRole !== 'paciente') setDiseasesText('');
+                }}
+                className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none"
+              >
+                <option value="paciente">Paciente</option>
+                <option value="empleado">Empleado</option>
+                {canManageAdmins && <option value="gerente">Gerente</option>}
+                {canManageAdmins && <option value="admin">Admin</option>}
+              </select>
+            </div>
+            {role === 'paciente' && (
+              <div>
+                <label className="block text-xs font-semibold text-[#412a56]">6. Condición cutánea</label>
+                <select value={diseasesText} onChange={(e) => setDiseasesText(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none">
+                  <option value="">Ninguna / No aplica</option>
+                  {SKIN_CONDITIONS.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <label className="flex min-h-[42px] items-center gap-2 self-end rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56]">
+              <input type="checkbox" checked={isVip} onChange={(e) => setIsVip(e.target.checked)} className="h-4 w-4 accent-[#412a56]" />
+              <span>Marcar como Miembro VIP</span>
+            </label>
+          </div>
+          <button type="submit" disabled={busy} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#412a56] px-5 text-sm font-semibold text-white cursor-pointer">
+            <Plus className="h-4 w-4 text-[#e290a5]" />
+            Guardar usuario
+          </button>
+        </form>
+      )}
+
+      {/* Tabla de usuarios */}
+      <div className="overflow-x-auto rounded-3xl border border-[#e5dce9] bg-white">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-[#e5dce9] bg-[#fff0f3] text-xs font-semibold text-[#412a56]">
+            <tr>
+              <th className="px-4 py-3">Usuario</th>
+              <th className="px-4 py-3">Rol</th>
+              <th className="px-4 py-3">Contraseña</th>
+              <th className="px-4 py-3">Puntos / VIP</th>
+              <th className="px-4 py-3">Contacto</th>
+              <th className="px-4 py-3 text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#e5dce9]">
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-[#1d1822]/65">
+                  No se encontraron usuarios con ese filtro.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((u) => {
+                const canResetPwd = canManageAdmins || (u.role !== 'admin' && u.role !== 'superadmin');
+                return (
+                <tr key={u.id} className={u.deletedAt ? 'bg-[#fdf4f6]/60' : ''}>
+                  <td className="px-4 py-3">
+                    <p className="font-bold text-[#412a56]">{u.fullName}</p>
+                    <p className="text-xs text-[#1d1822]/65">@{u.username}</p>
+                  </td>
+                  <td className="px-4 py-3 text-xs font-bold text-[#412a56]">
+                    <div className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>{ROLE_LABELS[u.role]}</span>
+                      {isSuperAdminAccount(u) && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[#412a56] px-1.5 py-0.5 text-[10px] font-bold text-[#ffb5c0]">
+                          <ShieldCheck className="h-3 w-3" />
+                          Protegida
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="inline-flex items-center gap-1.5 text-xs text-[#412a56]">
+                      <span className="tracking-widest text-[#1d1822]/60">••••••••</span>
+                      {!u.deletedAt && canResetPwd && (
+                        <button
+                          type="button"
+                          onClick={() => handleResetPassword(u)}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg cursor-pointer ${
+                            isSuperAdminAccount(u)
+                              ? 'border border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
+                              : 'bg-[#fff0f3] text-[#412a56] hover:bg-[#ffb5c0]'
+                          }`}
+                          title={
+                            isSuperAdminAccount(u)
+                              ? 'Cuenta SuperAdmin protegida (no se puede eliminar ni restablecer)'
+                              : 'Restablecer contraseña (generar clave provisional)'
+                          }
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[#412a56] tabular-nums">
+                    <span className="font-bold">{u.points} pts</span>
+                    <span className="ml-1.5 text-[#1d1822]/65">· {u.isVip ? 'VIP' : 'Estándar'}</span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[#1d1822]/75">
+                    {u.nationalId || u.formResponses?.cedula ? <p>CI: {u.nationalId || u.formResponses?.cedula}</p> : null}
+                    <p>{u.phone || '—'}</p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {u.role === 'colaborador' && !u.deletedAt && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = `${window.location.origin}/escaner${u.collaboratorId ? `?aliado=${u.collaboratorId}` : ''}`;
+                            navigator.clipboard?.writeText(url);
+                            setFeedback({ ok: true, text: `Link del escáner QR copiado para ${u.fullName}.` });
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#ffb5c0] px-2.5 text-xs font-bold text-[#412a56] cursor-pointer"
+                          title="Copiar link escáner QR"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {!u.deletedAt ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(u)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#e5dce9] bg-white px-2.5 text-xs font-semibold text-[#412a56] cursor-pointer"
+                            title="Editar usuario"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Editar
+                          </button>
+                          {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivate(u)}
+                              className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer ${
+                                isSuperAdminAccount(u)
+                                  ? 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
+                                  : 'border-[#e5dce9] bg-white text-[#412a56]'
+                              }`}
+                              title={isSuperAdminAccount(u) ? 'Cuenta protegida (no eliminable)' : 'Desactivar'}
+                            >
+                              {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                            </button>
+                          )}
+                        </>
+                      ) : canManageAdmins ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRestore(u)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                          Restaurar
+                        </button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              );})
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Modal de edición */}
+      {editing && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1d1822]/60 p-4 sm:items-center" role="dialog" aria-modal="true">
+          <form onSubmit={handleSaveEdit} className="w-full max-w-md space-y-3 rounded-3xl bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#412a56]">Editar a @{editing.username}</h3>
+              <button type="button" onClick={() => setEditing(null)} className="text-[#412a56]">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Nombre completo</label>
+              <input value={editFullName} onChange={(e) => setEditFullName(e.target.value)} required className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Cédula</label>
+                <input value={editNationalId} onChange={(e) => setEditNationalId(e.target.value)} placeholder="Ej: 1712345678" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Teléfono</label>
+                <input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Rol</label>
+              <select
+                value={editRole}
+                disabled={!canManageAdmins || isSuperAdminAccount(editing)}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  setEditRole(nextRole);
+                  if (nextRole !== 'paciente') setEditDiseases('');
+                }}
+                className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm disabled:opacity-60"
+              >
+                <option value="paciente">Paciente</option>
+                <option value="empleado">Empleado</option>
+                <option value="colaborador">Colaborador</option>
+                <option value="gerente">Gerente</option>
+                <option value="admin">Admin</option>
+                {isSuperAdminAccount(editing) && <option value="superadmin">SuperAdmin</option>}
+              </select>
+              {isSuperAdminAccount(editing) && (
+                <p className="mt-1 text-[11px] font-semibold text-[#412a56]/75">
+                  El rol de SuperAdmin está protegido y no se puede cambiar ni eliminar.
+                </p>
+              )}
+            </div>
+            {editRole === 'colaborador' && (
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Negocio aliado</label>
+                <select value={editCollabId} onChange={(e) => setEditCollabId(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm">
+                  <option value="">Vincular a negocio aliado…</option>
+                  {collaborators.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {editRole === 'paciente' && (
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Condición cutánea</label>
+                <select value={editDiseases} onChange={(e) => setEditDiseases(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm">
+                  <option value="">Ninguna / No aplica</option>
+                  {SKIN_CONDITIONS.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                  {editDiseases && !SKIN_CONDITIONS.includes(editDiseases) && (
+                    <option value={editDiseases}>{editDiseases}</option>
+                  )}
+                </select>
+              </div>
+            )}
+            {canManageAdmins && (
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Nueva contraseña (opcional, mín. 6)</label>
+                <PasswordInput value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Dejar vacío para no cambiar" wrapperClassName="mt-1" className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] pl-3 text-sm" />
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#412a56]">
+              <input type="checkbox" checked={editVip} onChange={(e) => setEditVip(e.target.checked)} className="h-4 w-4 accent-[#412a56]" />
+              <span>Miembro VIP activo</span>
+            </label>
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={() => setEditing(null)} className="flex-1 min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56]">
+                Cancelar
+              </button>
+              <button type="submit" disabled={busy} className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#412a56] text-sm font-semibold text-white">
+                <Save className="h-4 w-4 text-[#ffb5c0]" />
+                Guardar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal de clave provisional (se muestra una sola vez) */}
+      {resetResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#412a56]">Clave provisional generada</h3>
+              <button type="button" onClick={() => setResetResult(null)} className="text-[#412a56]" aria-label="Cerrar">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-[#1d1822]/75">
+              Comparte esta contraseña temporal con <strong>{resetResult.fullName}</strong> (@{resetResult.username}). Solo se muestra esta vez; luego el usuario puede cambiarla desde &quot;Actualizar contraseña&quot;.
+            </p>
+            <div className="flex items-center justify-between rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] px-4 py-3">
+              <span className="font-mono text-lg font-bold tracking-wider text-[#412a56]">
+                {resetResult.provisionalPassword}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(resetResult.provisionalPassword);
+                  setFeedback({ ok: true, text: 'Contraseña provisional copiada.' });
+                }}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#412a56] text-white cursor-pointer"
+                title="Copiar clave"
+              >
+                <Copy className="h-4 w-4 text-[#ffb5c0]" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setResetResult(null)}
+              className="w-full min-h-[44px] rounded-xl bg-[#412a56] text-sm font-semibold text-white cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Modal de protección de cuenta SuperAdmin */}
+      {protectedAlert && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-[#ffb5c0]">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">Acción bloqueada</h3>
+                <p className="text-xs font-semibold text-[#412a56]/75">Cuenta protegida del sistema</p>
+              </div>
+            </div>
+            <p className="rounded-2xl bg-[#fff0f3] px-4 py-3 text-sm font-semibold text-[#412a56]">
+              {protectedAlert}
+            </p>
+            <button
+              type="button"
+              onClick={() => setProtectedAlert(null)}
+              className="w-full min-h-[44px] rounded-xl bg-[#412a56] text-sm font-semibold text-white cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+export default UsersManagerView;

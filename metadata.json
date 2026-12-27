@@ -1,0 +1,8 @@
+{
+  "name": "VESO Integral",
+  "description": "Plataforma clínica y de bienestar de VESO Dermatología Integral: citas, membresía VIP, Gift Cards digitales, puntos, seguimiento de tratamientos y escáner QR para colaboradores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

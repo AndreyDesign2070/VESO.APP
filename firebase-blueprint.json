@@ -1,0 +1,585 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Public brand, clinic contact, schedule, policies, and payment info configuration.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "heroTitle": { "type": "string", "maxLength": 200 },
+        "heroSubtitle": { "type": "string", "maxLength": 400 },
+        "heroBannerImageUrl": { "type": "string", "maxLength": 2000 },
+        "appIconUrl": { "type": "string", "maxLength": 2000 },
+        "splashImageUrl": { "type": "string", "maxLength": 2000 },
+        "scheduleDays": { "type": "string", "maxLength": 200 },
+        "scheduleHours": { "type": "string", "maxLength": 200 },
+        "scheduleNotes": { "type": "string", "maxLength": 600 },
+        "aboutTitle": { "type": "string", "maxLength": 160 },
+        "aboutSummary": { "type": "string", "maxLength": 3000 },
+        "mission": { "type": "string", "maxLength": 1500 },
+        "vision": { "type": "string", "maxLength": 1500 },
+        "values": { "type": "array", "description": "Up to 20 values strings" },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "contactWhatsapp": { "type": "string", "maxLength": 60 },
+        "contactWhatsapp2": { "type": "string", "maxLength": 60 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactAddress": { "type": "string", "maxLength": 400 },
+        "contactInstagram": { "type": "string", "maxLength": 200 },
+        "contactMapUrl": { "type": "string", "maxLength": 1000 },
+        "paymentIntro": { "type": "string", "maxLength": 1000 },
+        "paymentAccounts": { "type": "array", "description": "Up to 20 bank accounts" },
+        "banks": { "type": "array", "description": "Up to 40 bank names" },
+        "policyTitle": { "type": "string", "maxLength": 200 },
+        "policyText": { "type": "string", "maxLength": 4000 },
+        "dataHandlingTitle": { "type": "string", "maxLength": 200 },
+        "dataHandlingText": { "type": "string", "maxLength": 4000 },
+        "vipMonthlyPrice": { "type": "number" },
+        "vipTiers": { "type": "array", "description": "Up to 10 VIP tiers" },
+        "vipBenefitsSummary": { "type": "array", "description": "Up to 30 benefits" },
+        "giftCardImageUrl": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["appName", "updatedAt"]
+    },
+    "DriveConfig": {
+      "title": "DriveConfig",
+      "description": "Private Google Drive Apps Script configuration and synced folder IDs.",
+      "type": "object",
+      "properties": {
+        "driveRootFolderId": { "type": "string", "maxLength": 200 },
+        "driveUsersFolderId": { "type": "string", "maxLength": 200 },
+        "drivePatientsPhotosFolderId": { "type": "string", "maxLength": 200 },
+        "driveTrackingFolderId": { "type": "string", "maxLength": 200 },
+        "driveGiftCardFolderId": { "type": "string", "maxLength": 200 },
+        "drivePresentationFolderId": { "type": "string", "maxLength": 200 },
+        "driveCollaboratorsFolderId": { "type": "string", "maxLength": 200 },
+        "driveMultimediaFolderId": { "type": "string", "maxLength": 200 },
+        "drivePatientsSheetId": { "type": "string", "maxLength": 200 },
+        "driveTrackingSheetId": { "type": "string", "maxLength": 200 },
+        "driveOwnerEmail": { "type": "string", "maxLength": 160 },
+        "driveScriptUrl": { "type": "string", "maxLength": 1000 },
+        "driveLastSyncAt": { "type": "string", "maxLength": 60 },
+        "driveLastSyncError": { "type": "string", "maxLength": 500 },
+        "driveFolderUrls": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role and PII restricted to owner and authorized staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 80 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "enum": ["superadmin", "admin", "gerente", "empleado", "colaborador", "paciente"] },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 2000 },
+        "driveFolderId": { "type": "string", "maxLength": 200 },
+        "collaboratorId": { "type": "string", "maxLength": 128 },
+        "points": { "type": "number" },
+        "isVip": { "type": "boolean" },
+        "vipSince": { "type": "string", "maxLength": 60 },
+        "vipExpiresAt": { "type": "string", "maxLength": 60 },
+        "isMinor": { "type": "boolean" },
+        "guardianName": { "type": "string", "maxLength": 160 },
+        "guardianConsent": { "type": "boolean" },
+        "acceptedPolicies": { "type": "boolean" },
+        "acceptedDataHandling": { "type": "boolean" },
+        "diseases": { "type": "array" },
+        "formResponses": { "type": "object" },
+        "nationalId": { "type": "string", "maxLength": 40 },
+        "mustChangePassword": { "type": "boolean" }
+      },
+      "required": ["id", "username", "fullName", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "Specialty": {
+      "title": "Specialty",
+      "description": "Medical specialty catalog item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "doctorName": { "type": "string", "maxLength": 160 },
+        "doctorTitle": { "type": "string", "maxLength": 160 },
+        "doctorWhatsapp": { "type": "string", "maxLength": 60 },
+        "cardImageUrl": { "type": "string", "maxLength": 2000 },
+        "scheduleHint": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "isActive"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Medical or aesthetic service item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "specialtyId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "price": { "type": "number" },
+        "pointsAwarded": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "availableDays": { "type": "array" },
+        "availableHours": { "type": "array" },
+        "doctors": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "specialtyId", "name", "price", "pointsAwarded", "isActive"]
+    },
+    "Combo": {
+      "title": "Combo",
+      "description": "Promotional service combo package.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "serviceIds": { "type": "array" },
+        "originalPrice": { "type": "number" },
+        "promoPrice": { "type": "number" },
+        "pointsAwarded": { "type": "number" },
+        "validFrom": { "type": "string", "maxLength": 60 },
+        "validUntil": { "type": "string", "maxLength": 60 },
+        "isIndefinite": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "title", "promoPrice", "pointsAwarded", "isActive"]
+    },
+    "Collaborator": {
+      "title": "Collaborator",
+      "description": "Public allied collaborator partner profile (accessCode isolated).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 2000 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "vipBenefits": { "type": "array" },
+        "defaultPoints": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "name", "isActive"]
+    },
+    "CollaboratorSecret": {
+      "title": "CollaboratorSecret",
+      "description": "Isolated collaborator access code visible only to managers and admins.",
+      "type": "object",
+      "properties": {
+        "collaboratorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accessCode": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["collaboratorId", "accessCode", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Clinic workshop or community event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "date": { "type": "string", "maxLength": 40 },
+        "time": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 240 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "capacity": { "type": "number" },
+        "registeredCount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "title", "date", "isActive"]
+    },
+    "EventRsvp": {
+      "title": "EventRsvp",
+      "description": "Individual RSVP attendance subcollection entry for an event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["userId", "userName", "createdAt"]
+    },
+    "GiftCard": {
+      "title": "GiftCard",
+      "description": "Digital VIP or temporal Gift Card with balance and points.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "ownerUserId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 160 },
+        "issuedByUserId": { "type": "string", "maxLength": 128 },
+        "issuedByName": { "type": "string", "maxLength": 160 },
+        "cardType": { "type": "string", "enum": ["vip", "regalo_temporal"] },
+        "status": { "type": "string", "enum": ["activa", "desactivada", "anulada", "vencida"] },
+        "balanceUsd": { "type": "number" },
+        "points": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "note": { "type": "string", "maxLength": 600 },
+        "expiresAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "transactions": { "type": "array" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "code", "ownerUserId", "ownerName", "issuedByUserId", "cardType", "status", "balanceUsd", "points", "createdAt", "updatedAt"]
+    },
+    "GiftCardRequest": {
+      "title": "GiftCardRequest",
+      "description": "Patient request for a new Gift Card or top-up.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterUserId": { "type": "string", "maxLength": 128 },
+        "requesterUsername": { "type": "string", "maxLength": 80 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "nationalId": { "type": "string", "maxLength": 40 },
+        "amountUsd": { "type": "number" },
+        "isFirstTime": { "type": "boolean" },
+        "bonusPoints": { "type": "number" },
+        "status": { "type": "string", "enum": ["pendiente", "aprobada", "rechazada"] },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "resolvedAt": { "type": "string", "maxLength": 60 },
+        "resolvedByUserId": { "type": "string", "maxLength": 128 },
+        "resolvedByName": { "type": "string", "maxLength": 160 },
+        "note": { "type": "string", "maxLength": 600 },
+        "requestType": { "type": "string", "enum": ["nueva", "recarga"] },
+        "giftCardId": { "type": "string", "maxLength": 128 },
+        "paymentBank": { "type": "string", "maxLength": 140 },
+        "paymentReceipt": { "type": "string", "maxLength": 200 },
+        "paymentNote": { "type": "string", "maxLength": 600 }
+      },
+      "required": ["id", "requesterUserId", "fullName", "amountUsd", "status", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Appointment booking record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientUserId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 160 },
+        "items": { "type": "array" },
+        "totalUsd": { "type": "number" },
+        "giftCardCode": { "type": "string", "maxLength": 40 },
+        "giftCardDiscountUsd": { "type": "number" },
+        "finalUsd": { "type": "number" },
+        "pointsEarned": { "type": "number" },
+        "status": { "type": "string", "enum": ["pendiente", "confirmada", "completada", "cancelada"] },
+        "paymentNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "patientUserId", "patientName", "items", "totalUsd", "finalUsd", "status", "createdAt", "updatedAt"]
+    },
+    "StaffAgenda": {
+      "title": "StaffAgenda",
+      "description": "Internal staff scheduling entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffUserId": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["vacaciones", "dia_libre", "cumpleanos", "capacitacion", "turno"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "staffUserId", "staffName", "type", "title", "date", "createdAt"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "Team checklist goal item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedUserId": { "type": "string", "maxLength": 128 },
+        "assignedName": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "dueTime": { "type": "string", "maxLength": 20 },
+        "dueTimeEnd": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pendiente", "marcado", "confirmado"] },
+        "checkedAt": { "type": "string", "maxLength": 60 },
+        "confirmedByUserId": { "type": "string", "maxLength": 128 },
+        "confirmedByName": { "type": "string", "maxLength": 160 },
+        "confirmedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "assignedUserId", "assignedName", "title", "status", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to targeted users or roles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["cita", "vip", "puntos", "meta", "evento", "general"] },
+        "recipientUserIds": { "type": "array" },
+        "recipientRoles": { "type": "array" },
+        "createdByUserId": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "readByUserIds": { "type": "array" },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "title", "body", "category", "createdByUserId", "createdAt"]
+    },
+    "NotificationPreset": {
+      "title": "NotificationPreset",
+      "description": "Reusable notification template.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["cita", "vip", "puntos", "meta", "evento", "general"] }
+      },
+      "required": ["id", "title", "body", "category"]
+    },
+    "TreatmentLog": {
+      "title": "TreatmentLog",
+      "description": "Private clinical treatment progress entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientUserId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 160 },
+        "conditionName": { "type": "string", "maxLength": 160 },
+        "score": { "type": "number" },
+        "title": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "photoMediaId": { "type": "string", "maxLength": 128 },
+        "photoUrl": { "type": "string", "maxLength": 2000 },
+        "recordedAt": { "type": "string", "maxLength": 60 },
+        "recordedDate": { "type": "string", "maxLength": 40 },
+        "recordedTime": { "type": "string", "maxLength": 20 },
+        "recordedByUserId": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 160 },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "patientUserId", "conditionName", "score", "title", "recordedByUserId", "recordedAt"]
+    },
+    "TreatmentMedia": {
+      "title": "TreatmentMedia",
+      "description": "Private compressed treatment progress photo stored exclusively inside the app.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUserId": { "type": "string", "maxLength": 128 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "dataUrl": { "type": "string", "maxLength": 480000 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "ownerUserId", "mimeType", "dataUrl", "createdAt"]
+    },
+    "PublicMedia": {
+      "title": "PublicMedia",
+      "description": "Compressed public image fallback when Google Drive is not connected.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUserId": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "maxLength": 60 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "dataUrl": { "type": "string", "maxLength": 480000 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "ownerUserId", "mimeType", "dataUrl", "createdAt"]
+    },
+    "DriveItem": {
+      "title": "DriveItem",
+      "description": "Metadata link to a Google Drive multimedia asset.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["imagen", "foto", "video", "enlace", "documento", "lista", "tarjeta", "giftcard"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 2000 },
+        "driveFileId": { "type": "string", "maxLength": 200 },
+        "driveUrl": { "type": "string", "maxLength": 2000 },
+        "subfolder": { "type": "string", "maxLength": 120 },
+        "uploadedByName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "deletedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "category", "title", "url", "createdAt"]
+    },
+    "RegistrationField": {
+      "title": "RegistrationField",
+      "description": "Dynamic registration form field definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "key": { "type": "string", "maxLength": 80 },
+        "label": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["text", "tel", "email", "date", "textarea", "select"] },
+        "required": { "type": "boolean" },
+        "options": { "type": "array" }
+      },
+      "required": ["id", "key", "label", "type", "required"]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web Push endpoint subscription scoped strictly to its owning user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["superadmin", "admin", "gerente", "empleado", "colaborador", "paciente"] },
+        "endpoint": { "type": "string", "maxLength": 1000 },
+        "p256dh": { "type": "string", "maxLength": 300 },
+        "auth": { "type": "string", "maxLength": 120 },
+        "deviceLabel": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "userId", "role", "endpoint", "p256dh", "auth", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only operational audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUserId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "at": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["id", "actorUserId", "action", "targetType", "targetId", "summary", "at"]
+    }
+  },
+  "firestore": {
+    "/config/site": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Public site configuration."
+    },
+    "/config/drive": {
+      "schema": { "$ref": "#/entities/DriveConfig" },
+      "description": "Private Google Drive Apps Script configuration."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC roles."
+    },
+    "/specialties/{specId}": {
+      "schema": { "$ref": "#/entities/Specialty" },
+      "description": "Medical specialties."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Clinic services."
+    },
+    "/combos/{comboId}": {
+      "schema": { "$ref": "#/entities/Combo" },
+      "description": "Promotional combo packages."
+    },
+    "/collaborators/{colId}": {
+      "schema": { "$ref": "#/entities/Collaborator" },
+      "description": "Public allied collaborator profiles."
+    },
+    "/collaboratorSecrets/{colId}": {
+      "schema": { "$ref": "#/entities/CollaboratorSecret" },
+      "description": "Isolated collaborator QR access codes."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Clinic events."
+    },
+    "/events/{eventId}/rsvps/{userId}": {
+      "schema": { "$ref": "#/entities/EventRsvp" },
+      "description": "Event attendance RSVPs."
+    },
+    "/giftCards/{cardId}": {
+      "schema": { "$ref": "#/entities/GiftCard" },
+      "description": "Digital VIP and temporal Gift Cards."
+    },
+    "/giftCardRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/GiftCardRequest" },
+      "description": "Gift Card issuance and top-up requests."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Appointment bookings."
+    },
+    "/staffAgenda/{entryId}": {
+      "schema": { "$ref": "#/entities/StaffAgenda" },
+      "description": "Internal staff schedule."
+    },
+    "/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Team checklist goals."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications."
+    },
+    "/notificationPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/NotificationPreset" },
+      "description": "Notification message templates."
+    },
+    "/treatmentLogs/{logId}": {
+      "schema": { "$ref": "#/entities/TreatmentLog" },
+      "description": "Private clinical treatment progress logs."
+    },
+    "/treatmentMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/TreatmentMedia" },
+      "description": "Private treatment photos."
+    },
+    "/publicMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/PublicMedia" },
+      "description": "Compressed public image fallbacks."
+    },
+    "/driveItems/{itemId}": {
+      "schema": { "$ref": "#/entities/DriveItem" },
+      "description": "Google Drive multimedia links."
+    },
+    "/registrationFields/{fieldId}": {
+      "schema": { "$ref": "#/entities/RegistrationField" },
+      "description": "Dynamic patient registration form fields."
+    },
+    "/pushSubscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Web Push subscriptions."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational audit logs."
+    }
+  }
+}

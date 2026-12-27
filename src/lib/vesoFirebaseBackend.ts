@@ -1,0 +1,1981 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  limit,
+  onSnapshot,
+  writeBatch,
+  orderBy,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  firebaseAuth,
+  firestoreDb,
+  BOOTSTRAPPED_SUPERADMIN_EMAIL,
+  SYNTHETIC_EMAIL_DOMAIN,
+  OperationType,
+  handleFirestoreError,
+} from './firebase';
+import {
+  VESO_APP_VERSION,
+  buildDefaultSiteConfig,
+  DEFAULT_SPECIALTIES,
+  DEFAULT_SERVICES,
+  DEFAULT_REGISTRATION_FIELDS,
+  DEFAULT_NOTIFICATION_PRESETS,
+} from './vesoDefaults';
+import {
+  VESO_APPS_SCRIPT_CODE,
+  callAppsScript,
+  driveFileToImageUrl,
+  sanitizeDriveFilename,
+  validateDriveScriptUrl,
+  type DriveUploadTarget,
+} from './vesoDriveClient';
+import type {
+  BookingRecord,
+  CollaboratorPartner,
+  ComboPackage,
+  DriveLinkItem,
+  EventItem,
+  GiftCardRecord,
+  GiftCardRequest,
+  GiftCardTransaction,
+  GoalChecklistItem,
+  NotificationItem,
+  PublicBootstrap,
+  PublicUser,
+  RegistrationFormField,
+  ServiceItem,
+  SiteConfig,
+  SpecialtyItem,
+  StaffAgendaEntry,
+  StatsResponse,
+  TreatmentProgressEntry,
+  UserRole,
+} from './types';
+
+function makeId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${rand}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function usernameToSyntheticEmail(username: string): string {
+  const clean = username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+  return `${clean || 'usuario'}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
+
+function isOperationalRole(role?: UserRole): boolean {
+  return Boolean(role && ['superadmin', 'admin', 'gerente', 'empleado'].includes(role));
+}
+
+function isManagerRole(role?: UserRole): boolean {
+  return Boolean(role && ['superadmin', 'admin', 'gerente'].includes(role));
+}
+
+function isAdminRole(role?: UserRole): boolean {
+  return Boolean(role && ['superadmin', 'admin'].includes(role));
+}
+
+function generateGiftCardCode(ownerName: string): string {
+  const digits = String(Math.floor(10000 + Math.random() * 90000));
+  const initialMatch = (ownerName || 'V')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .match(/[A-Za-z]/);
+  const initial = (initialMatch ? initialMatch[0] : 'V').toUpperCase();
+  return `VESO-${digits.slice(0, 3)}-${digits.slice(3, 5)}${initial}`;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out as T;
+}
+
+function isLivePublishedHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.startsWith('ais-dev-') ||
+    host.endsWith('.run.app')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+let cachedUserProfile: PublicUser | null = null;
+let seedAttemptedForUid: string | null = null;
+let activeRegistrationPromise: Promise<PublicUser> | null = null;
+const inFlightProfileLoads = new Map<string, Promise<PublicUser>>();
+
+export async function waitForActiveRegistration(): Promise<PublicUser | null> {
+  if (!activeRegistrationPromise) return null;
+  try {
+    return await activeRegistrationPromise;
+  } catch {
+    return null;
+  }
+}
+
+export function isRegistrationInFlight(): boolean {
+  return activeRegistrationPromise !== null;
+}
+
+async function ensureDefaultSeedIfAdmin(profile: PublicUser): Promise<void> {
+  if (!isAdminRole(profile.role) || seedAttemptedForUid === profile.id) return;
+  seedAttemptedForUid = profile.id;
+  try {
+    const cfgSnap = await getDoc(doc(firestoreDb, 'config', 'site'));
+    if (!cfgSnap.exists()) {
+      const batch = writeBatch(firestoreDb);
+      const now = nowIso();
+      batch.set(doc(firestoreDb, 'config', 'site'), buildDefaultSiteConfig(now));
+      for (const spec of DEFAULT_SPECIALTIES) {
+        batch.set(doc(firestoreDb, 'specialties', spec.id), spec);
+      }
+      for (const srv of DEFAULT_SERVICES) {
+        batch.set(doc(firestoreDb, 'services', srv.id), srv);
+      }
+      for (const fld of DEFAULT_REGISTRATION_FIELDS) {
+        batch.set(doc(firestoreDb, 'registrationFields', fld.id), fld);
+      }
+      for (const pre of DEFAULT_NOTIFICATION_PRESETS) {
+        batch.set(doc(firestoreDb, 'notificationPresets', pre.id), pre);
+      }
+      batch.set(doc(firestoreDb, 'auditLogs', makeId('aud')), {
+        id: makeId('aud'),
+        actorUserId: profile.id,
+        actorName: profile.fullName,
+        actorRole: profile.role,
+        action: 'inicializacion',
+        targetType: 'sistema',
+        targetId: 'veso-firebase',
+        summary: 'Catálogo inicial de VESO Integral creado en Firestore.',
+        at: now,
+      });
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('No se pudo inicializar catálogo base:', err);
+  }
+}
+
+async function logAudit(
+  actor: PublicUser | null,
+  action: string,
+  targetType: string,
+  targetId: string,
+  summary: string
+): Promise<void> {
+  if (!actor) return;
+  const id = makeId('aud');
+  try {
+    await setDoc(doc(firestoreDb, 'auditLogs', id), {
+      id,
+      actorUserId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      action: action.slice(0, 80),
+      targetType: targetType.slice(0, 80),
+      targetId: targetId.slice(0, 128),
+      summary: summary.slice(0, 600),
+      at: nowIso(),
+    });
+  } catch {
+    // Non-blocking audit log
+  }
+}
+
+async function fetchDriveConfig(): Promise<Record<string, unknown> | null> {
+  try {
+    const snap = await getDoc(doc(firestoreDb, 'config', 'drive'));
+    return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveDriveSyncState(ok: boolean, errorText?: string): Promise<void> {
+  try {
+    const existing = (await fetchDriveConfig()) || {};
+    await setDoc(doc(firestoreDb, 'config', 'drive'), {
+      ...existing,
+      driveLastSyncAt: nowIso(),
+      driveLastSyncError: ok ? null : String(errorText || 'Error de sincronización').slice(0, 480),
+      updatedAt: nowIso(),
+    });
+  } catch {
+    // Non-blocking
+  }
+}
+
+async function syncPatientRowToDrive(user: PublicUser): Promise<boolean> {
+  const driveCfg = await fetchDriveConfig();
+  const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+  if (!validateDriveScriptUrl(scriptUrl)) return false;
+  const created = new Date(user.createdAt || Date.now());
+  const skinType = user.formResponses?.tipoPiel || '';
+  const extraEntries = Object.entries(user.formResponses || {})
+    .filter(([k]) => k !== 'tipoPiel' && k !== 'enfermedades')
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(' | ');
+  const row = [
+    created.toLocaleDateString('es-EC'),
+    created.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+    user.id,
+    user.username,
+    user.fullName,
+    user.phone || '-',
+    user.role,
+    user.isVip ? 'Sí' : 'No',
+    user.points ?? 0,
+    user.isMinor ? 'Sí' : 'No',
+    user.guardianName || '-',
+    user.diseases?.join(', ') || user.formResponses?.enfermedades || 'Ninguna',
+    skinType || '-',
+    user.acceptedPolicies ? 'Aceptadas' : 'No',
+    user.acceptedDataHandling ? 'Autorizado' : 'No',
+    extraEntries || '-',
+  ];
+  try {
+    await callAppsScript(scriptUrl, { action: 'append_patient', userId: user.id, row });
+    await saveDriveSyncState(true);
+    return true;
+  } catch (err) {
+    await saveDriveSyncState(false, err instanceof Error ? err.message : 'Error Drive');
+    return false;
+  }
+}
+
+async function syncTrackingRowToDrive(
+  entry: TreatmentProgressEntry,
+  patientUsername?: string
+): Promise<boolean> {
+  const driveCfg = await fetchDriveConfig();
+  const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+  if (!validateDriveScriptUrl(scriptUrl)) return false;
+  const row = [
+    entry.recordedDate,
+    entry.recordedTime,
+    entry.patientName,
+    patientUsername || '-',
+    entry.conditionName,
+    entry.score,
+    entry.title,
+    entry.notes || '-',
+    entry.recordedByName,
+  ];
+  try {
+    await callAppsScript(scriptUrl, { action: 'append_tracking', row });
+    await saveDriveSyncState(true);
+    return true;
+  } catch (err) {
+    await saveDriveSyncState(false, err instanceof Error ? err.message : 'Error Drive');
+    return false;
+  }
+}
+
+export async function dispatchWebPushViaFunction(payload: {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  recipientUserIds?: string[];
+  recipientRoles?: UserRole[];
+  testOnlySelf?: boolean;
+}): Promise<{ sent: number; removed: number }> {
+  const currentUser = firebaseAuth.currentUser;
+  if (!currentUser) return { sent: 0, removed: 0 };
+  const idToken = await currentUser.getIdToken();
+
+  // Read target subscriptions from Firestore (only possible for operational staff or self test)
+  let targets: Array<{
+    id: string;
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  }> = [];
+
+  try {
+    const colRef = collection(firestoreDb, 'pushSubscriptions');
+    const q = payload.testOnlySelf
+      ? query(colRef, where('userId', '==', currentUser.uid), limit(20))
+      : query(colRef, limit(200));
+    const snap = await getDocs(q);
+    const userSet = new Set(payload.recipientUserIds || []);
+    const roleSet = new Set(payload.recipientRoles || []);
+    targets = snap.docs
+      .map((d) => d.data() as Record<string, unknown>)
+      .filter((item) => {
+        if (payload.testOnlySelf) return item.userId === currentUser.uid;
+        if (userSet.size === 0 && roleSet.size === 0) return true;
+        return userSet.has(String(item.userId)) || roleSet.has(String(item.role) as UserRole);
+      })
+      .map((item) => ({
+        id: String(item.id),
+        endpoint: String(item.endpoint),
+        keys: { p256dh: String(item.p256dh), auth: String(item.auth) },
+      }));
+  } catch {
+    return { sent: 0, removed: 0 };
+  }
+
+  if (targets.length === 0) return { sent: 0, removed: 0 };
+
+  const body = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    url: payload.url || '/?tab=notificaciones',
+    tag: payload.tag || 'veso-notif',
+    subscriptions: targets.map((t) => ({ endpoint: t.endpoint, keys: t.keys })),
+  });
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
+  };
+
+  for (const endpointUrl of ['/.netlify/functions/push-send', '/api/push/send-direct']) {
+    try {
+      const res = await fetch(endpointUrl, { method: 'POST', headers, body });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        sent?: number;
+        removed?: number;
+        staleEndpoints?: string[];
+      };
+      if (Array.isArray(data.staleEndpoints) && data.staleEndpoints.length > 0) {
+        const staleSet = new Set(data.staleEndpoints);
+        await Promise.allSettled(
+          targets
+            .filter((t) => staleSet.has(t.endpoint))
+            .map((t) => deleteDoc(doc(firestoreDb, 'pushSubscriptions', t.id)))
+        );
+      }
+      return { sent: Number(data.sent || 0), removed: Number(data.removed || 0) };
+    } catch {
+      // Try next endpoint
+    }
+  }
+  return { sent: 0, removed: 0 };
+}
+
+export async function loadOrCreateUserProfile(
+  fbUser: FirebaseUser,
+  extra?: Partial<PublicUser>
+): Promise<PublicUser> {
+  // Reuse cached profile when matching current UID and no new registration metadata is provided
+  if (cachedUserProfile && cachedUserProfile.id === fbUser.uid && !extra?.fullName && !extra?.phone) {
+    return cachedUserProfile;
+  }
+
+  // Deduplicate concurrent profile loads/creates for the same UID to prevent setDoc create/update races
+  const existingInFlight = inFlightProfileLoads.get(fbUser.uid);
+  if (existingInFlight && !extra?.fullName && !extra?.phone) {
+    return existingInFlight;
+  }
+
+  const task = (async (): Promise<PublicUser> => {
+    const userRef = doc(firestoreDb, 'users', fbUser.uid);
+    let snap;
+    try {
+      snap = await getDoc(userRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${fbUser.uid}`);
+    }
+
+    if (snap.exists()) {
+      const data = snap.data() as PublicUser;
+      cachedUserProfile = data;
+      await ensureDefaultSeedIfAdmin(data);
+      return data;
+    }
+
+    const isBootstrappedOwner =
+      Boolean(fbUser.emailVerified) &&
+      (fbUser.email || '').toLowerCase() === BOOTSTRAPPED_SUPERADMIN_EMAIL.toLowerCase();
+
+    const now = nowIso();
+    const baseUsername =
+      extra?.username ||
+      (fbUser.email
+        ? fbUser.email.split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32)
+        : fbUser.uid.slice(0, 12));
+
+    const newProfile: PublicUser = stripUndefined({
+      id: fbUser.uid,
+      username: isBootstrappedOwner ? 'ANDREY' : baseUsername,
+      fullName: extra?.fullName || fbUser.displayName || (isBootstrappedOwner ? 'Andrey Alarcón' : baseUsername),
+      email: extra?.email ?? fbUser.email ?? '',
+      phone: extra?.phone || '',
+      role: (isBootstrappedOwner ? 'superadmin' : 'paciente') as UserRole,
+      isActive: true,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      avatarUrl: extra?.avatarUrl || fbUser.photoURL || '/pwa-192x192.png',
+      driveFolderId: null,
+      collaboratorId: null,
+      points: 0,
+      isVip: isBootstrappedOwner,
+      vipSince: isBootstrappedOwner ? now : null,
+      vipExpiresAt: null,
+      isMinor: Boolean(extra?.isMinor),
+      guardianName: extra?.guardianName || null,
+      guardianConsent: Boolean(extra?.guardianConsent),
+      acceptedPolicies: extra?.acceptedPolicies ?? true,
+      acceptedDataHandling: extra?.acceptedDataHandling ?? true,
+      diseases: Array.isArray(extra?.diseases) ? extra!.diseases : [],
+      formResponses: extra?.formResponses || {},
+      nationalId: extra?.nationalId || '',
+      mustChangePassword: false,
+    });
+
+    try {
+      await setDoc(userRef, newProfile);
+    } catch (err) {
+      // If another listener created the document milliseconds ago, read and return it instead of failing
+      try {
+        const retrySnap = await getDoc(userRef);
+        if (retrySnap.exists()) {
+          const retryData = retrySnap.data() as PublicUser;
+          cachedUserProfile = retryData;
+          await ensureDefaultSeedIfAdmin(retryData);
+          return retryData;
+        }
+      } catch {
+        // Fall through to structured error
+      }
+      handleFirestoreError(err, OperationType.CREATE, `users/${fbUser.uid}`);
+    }
+
+    cachedUserProfile = newProfile;
+    await ensureDefaultSeedIfAdmin(newProfile);
+    return newProfile;
+  })();
+
+  inFlightProfileLoads.set(fbUser.uid, task);
+  try {
+    return await task;
+  } finally {
+    if (inFlightProfileLoads.get(fbUser.uid) === task) {
+      inFlightProfileLoads.delete(fbUser.uid);
+    }
+  }
+}
+
+export function getCachedCurrentUser(): PublicUser | null {
+  return cachedUserProfile;
+}
+
+function mapFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'El inicio de sesión con usuario y contraseña aún no está activado en Firebase Console. Activa "Correo electrónico/contraseña" en Authentication → Sign-in method.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Usuario o contraseña incorrectos.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Ese nombre de usuario ya está registrado.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'La contraseña debe tener al menos 6 caracteres.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Demasiados intentos. Espera un momento e intenta nuevamente.';
+  }
+  return err instanceof Error ? err.message : 'No pudimos completar la autenticación.';
+}
+
+async function getCurrentProfile(): Promise<PublicUser | null> {
+  if (cachedUserProfile && firebaseAuth.currentUser && cachedUserProfile.id === firebaseAuth.currentUser.uid) {
+    return cachedUserProfile;
+  }
+  if (firebaseAuth.currentUser) {
+    return loadOrCreateUserProfile(firebaseAuth.currentUser);
+  }
+  return null;
+}
+
+async function createNotificationDoc(
+  actor: PublicUser,
+  params: {
+    title: string;
+    body: string;
+    category: NotificationItem['category'];
+    recipientUserIds?: string[];
+    recipientRoles?: UserRole[];
+  }
+): Promise<NotificationItem> {
+  const id = makeId('ntf');
+  const item = {
+    id,
+    title: params.title.slice(0, 180),
+    body: params.body.slice(0, 1000),
+    category: params.category,
+    recipientUserIds: params.recipientUserIds || [],
+    recipientRoles: params.recipientRoles || [],
+    createdByUserId: actor.id,
+    createdByName: actor.fullName,
+    createdAt: nowIso(),
+    readByUserIds: [],
+    deletedAt: null,
+  };
+  await setDoc(doc(firestoreDb, 'notifications', id), item);
+  if (isOperationalRole(actor.role)) {
+    void dispatchWebPushViaFunction({
+      title: item.title,
+      body: item.body,
+      tag: id,
+      recipientUserIds: item.recipientUserIds,
+      recipientRoles: item.recipientRoles,
+    });
+  }
+  return item;
+}
+
+function decorateNotification(raw: Record<string, unknown>, currentUid?: string): NotificationItem {
+  const readBy = Array.isArray(raw.readByUserIds) ? (raw.readByUserIds as string[]) : [];
+  return {
+    id: String(raw.id || ''),
+    title: String(raw.title || ''),
+    body: String(raw.body || ''),
+    category: (raw.category as NotificationItem['category']) || 'general',
+    createdByName: String(raw.createdByName || 'VESO Integral'),
+    createdAt: String(raw.createdAt || ''),
+    isRead: currentUid ? readBy.includes(currentUid) : false,
+    recipientRoles: Array.isArray(raw.recipientRoles) ? (raw.recipientRoles as UserRole[]) : [],
+    recipientUserIds: Array.isArray(raw.recipientUserIds) ? (raw.recipientUserIds as string[]) : [],
+  };
+}
+
+async function resolvePublicMediaUrl(url: string | null | undefined): Promise<string> {
+  if (!url) return '';
+  if (url.startsWith('veso-media://public/')) {
+    const id = url.replace('veso-media://public/', '');
+    try {
+      const snap = await getDoc(doc(firestoreDb, 'publicMedia', id));
+      return snap.exists() ? String(snap.data().dataUrl || '') : '';
+    } catch {
+      return '';
+    }
+  }
+  if (url.startsWith('veso-media://private/')) {
+    const id = url.replace('veso-media://private/', '');
+    try {
+      const snap = await getDoc(doc(firestoreDb, 'treatmentMedia', id));
+      return snap.exists() ? String(snap.data().dataUrl || '') : '';
+    } catch {
+      return '';
+    }
+  }
+  return url;
+}
+
+function mapMediaPurposeToDriveTarget(purpose: string): DriveUploadTarget | null {
+  switch (purpose) {
+    case 'profile':
+      return 'pacientes';
+    case 'giftcard':
+      return 'giftcard';
+    case 'card':
+      return 'presentacion';
+    case 'logo':
+      return 'colaboradores';
+    case 'multimedia_foto':
+      return 'multimedia_fotos';
+    case 'multimedia_video':
+      return 'multimedia_videos';
+    case 'multimedia_documento':
+      return 'multimedia_documentos';
+    default:
+      return null;
+  }
+}
+
+export async function handleVesoApiRequest<T>(
+  rawUrl: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const parsed = new URL(rawUrl, typeof window !== 'undefined' ? window.location.origin : 'https://veso.local');
+  const pathname = parsed.pathname;
+  const method = (options.method || 'GET').toUpperCase();
+  const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
+
+  // ---------- 1. PUBLIC BOOTSTRAP ----------
+  if (pathname === '/api/public/bootstrap' && method === 'GET') {
+    const defaults = buildDefaultSiteConfig();
+    try {
+      const [cfgSnap, specSnap, srvSnap, cmbSnap, colSnap, evtSnap, fldSnap] = await Promise.all([
+        getDoc(doc(firestoreDb, 'config', 'site')),
+        getDocs(query(collection(firestoreDb, 'specialties'), limit(50))),
+        getDocs(query(collection(firestoreDb, 'services'), limit(200))),
+        getDocs(query(collection(firestoreDb, 'combos'), limit(100))),
+        getDocs(query(collection(firestoreDb, 'collaborators'), limit(100))),
+        getDocs(query(collection(firestoreDb, 'events'), limit(100))),
+        getDocs(query(collection(firestoreDb, 'registrationFields'), limit(50))),
+      ]);
+
+      const driveCfg = await fetchDriveConfig();
+      const siteData = cfgSnap.exists() ? (cfgSnap.data() as SiteConfig) : defaults;
+      const mergedConfig: SiteConfig = {
+        ...defaults,
+        ...siteData,
+        ...(driveCfg || {}),
+      };
+
+      const specialties = specSnap.empty
+        ? DEFAULT_SPECIALTIES
+        : specSnap.docs.map((d) => d.data() as SpecialtyItem).filter((s) => !s.deletedAt && s.isActive);
+      const services = srvSnap.empty
+        ? DEFAULT_SERVICES
+        : srvSnap.docs.map((d) => d.data() as ServiceItem).filter((s) => !s.deletedAt && s.isActive);
+      const combos = cmbSnap.docs.map((d) => d.data() as ComboPackage).filter((c) => !c.deletedAt && c.isActive);
+      const collaborators = colSnap.docs
+        .map((d) => d.data() as CollaboratorPartner)
+        .filter((c) => !c.deletedAt && c.isActive);
+      const events = evtSnap.docs.map((d) => d.data() as EventItem).filter((e) => !e.deletedAt && e.isActive);
+      const registrationFields = fldSnap.empty
+        ? DEFAULT_REGISTRATION_FIELDS
+        : fldSnap.docs.map((d) => d.data() as RegistrationFormField);
+
+      return {
+        version: VESO_APP_VERSION,
+        env: isLivePublishedHost() ? 'production' : 'development',
+        config: mergedConfig,
+        specialties,
+        services,
+        combos,
+        collaborators,
+        events,
+        registrationFields,
+      } as PublicBootstrap as T;
+    } catch {
+      return {
+        version: VESO_APP_VERSION,
+        env: isLivePublishedHost() ? 'production' : 'development',
+        config: defaults,
+        specialties: DEFAULT_SPECIALTIES,
+        services: DEFAULT_SERVICES,
+        combos: [],
+        collaborators: [],
+        events: [],
+        registrationFields: DEFAULT_REGISTRATION_FIELDS,
+      } as PublicBootstrap as T;
+    }
+  }
+
+  // ---------- 2. AUTH ----------
+  if (pathname === '/api/auth/me' && method === 'GET') {
+    if (!firebaseAuth.currentUser) {
+      throw new Error('No hay sesión activa.');
+    }
+    const profile = await loadOrCreateUserProfile(firebaseAuth.currentUser);
+    return { user: profile } as T;
+  }
+
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+    if (!username || !password) throw new Error('Ingresa tu usuario y contraseña.');
+    const email = username.includes('@') ? username.toLowerCase() : usernameToSyntheticEmail(username);
+    try {
+      const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
+      const profile = await loadOrCreateUserProfile(cred.user, { username });
+      const token = await cred.user.getIdToken();
+      return { token, user: profile } as T;
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
+  }
+
+  if (pathname === '/api/auth/register-patient' && method === 'POST') {
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+    if (username.length < 3 || password.length < 6) {
+      throw new Error('Usuario mínimo 3 caracteres y contraseña mínimo 6.');
+    }
+    const synthEmail = usernameToSyntheticEmail(username);
+    let resolveReg!: (u: PublicUser) => void;
+    let rejectReg!: (e: unknown) => void;
+    activeRegistrationPromise = new Promise<PublicUser>((resolve, reject) => {
+      resolveReg = resolve;
+      rejectReg = reject;
+    });
+    try {
+      const cred = await createUserWithEmailAndPassword(firebaseAuth, synthEmail, password);
+      const profile = await loadOrCreateUserProfile(cred.user, {
+        username,
+        fullName: String(body.fullName || username).trim(),
+        email: String(body.email || synthEmail).trim(),
+        phone: String(body.phone || '').trim(),
+        nationalId: String(body.nationalId || '').trim(),
+        isMinor: Boolean(body.isMinor),
+        guardianName: body.guardianName ? String(body.guardianName).trim() : null,
+        guardianConsent: Boolean(body.guardianConsent),
+        acceptedPolicies: true,
+        acceptedDataHandling: true,
+        diseases: Array.isArray(body.diseases) ? body.diseases : [],
+        formResponses: body.formResponses || {},
+      });
+      resolveReg(profile);
+      void syncPatientRowToDrive(profile);
+      await logAudit(profile, 'registro_paciente', 'user', profile.id, `Paciente registrado: ${profile.fullName}`);
+      const token = await cred.user.getIdToken();
+      return { token, user: profile } as T;
+    } catch (err) {
+      rejectReg(err);
+      throw new Error(mapFirebaseAuthError(err));
+    } finally {
+      activeRegistrationPromise = null;
+    }
+  }
+
+  if (pathname === '/api/auth/logout' && method === 'POST') {
+    cachedUserProfile = null;
+    seedAttemptedForUid = null;
+    await signOut(firebaseAuth).catch(() => undefined);
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/auth/update-password' && method === 'POST') {
+    throw new Error(
+      'Por seguridad en Firebase Auth, solicita al administrador restablecer tu contraseña.'
+    );
+  }
+
+  if (pathname === '/api/auth/collaborator-login' && method === 'POST') {
+    throw new Error(
+      'Para usar el escáner QR en Firebase, inicia sesión con tu cuenta autorizada de colaborador o staff.'
+    );
+  }
+
+  if (pathname === '/api/auth/avatar' && method === 'PATCH') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Debes iniciar sesión.');
+    const avatarUrl = String(body.avatarUrl || '');
+    await updateDoc(doc(firestoreDb, 'users', me.id), { avatarUrl, updatedAt: nowIso() });
+    const updated = { ...me, avatarUrl, updatedAt: nowIso() };
+    cachedUserProfile = updated;
+    return { user: updated } as T;
+  }
+
+  // ---------- 3. MEDIA UPLOAD ----------
+  if (pathname === '/api/media' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Debes iniciar sesión para subir imágenes.');
+    const dataUrl = String(body.dataUrl || '');
+    const purpose = String(body.purpose || 'multimedia_foto');
+    const filename = sanitizeDriveFilename(String(body.filename || 'imagen.webp'), '.webp');
+    const visibility = String(body.visibility || 'public');
+    if (!dataUrl.startsWith('data:')) throw new Error('Formato de imagen inválido.');
+
+    const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) throw new Error('No se pudo leer la imagen.');
+    const mimeType = match[1];
+    const base64Data = match[2];
+
+    // Treatment progress photos stay PRIVATE inside Firestore (NEVER sent to Google Drive)
+    if (purpose === 'progress' || visibility === 'private') {
+      if (dataUrl.length > 470000) {
+        throw new Error('La foto comprimida es muy grande. Intenta con una foto más liviana.');
+      }
+      const id = makeId('tmed');
+      await setDoc(doc(firestoreDb, 'treatmentMedia', id), {
+        id,
+        ownerUserId: me.id,
+        mimeType,
+        dataUrl,
+        sizeBytes: Math.round((base64Data.length * 3) / 4),
+        createdAt: nowIso(),
+      });
+      return { id, url: dataUrl, sizeBytes: Math.round((base64Data.length * 3) / 4) } as T;
+    }
+
+    // Try Google Drive Apps Script for public assets & collaborator logos
+    const driveTarget = mapMediaPurposeToDriveTarget(purpose);
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (driveTarget && validateDriveScriptUrl(scriptUrl)) {
+      const uploadRes = await callAppsScript(scriptUrl, {
+        action: 'upload_file',
+        target: driveTarget,
+        filename: body.label ? sanitizeDriveFilename(`${body.label}.webp`, '.webp') : filename,
+        mimeType,
+        base64Data,
+        replaceByName: purpose === 'logo' || purpose === 'profile',
+      });
+      const finalUrl = driveFileToImageUrl(uploadRes.fileId, uploadRes.url);
+      return {
+        id: uploadRes.fileId || makeId('drv'),
+        url: finalUrl,
+        sizeBytes: Math.round((base64Data.length * 3) / 4),
+      } as T;
+    }
+
+    if (purpose === 'logo') {
+      throw new Error('Vincula primero Google Drive (Apps Script) para guardar logos de colaboradores en la carpeta COLABORADORES.');
+    }
+
+    if (dataUrl.length > 470000) {
+      throw new Error('La imagen supera el tamaño permitido. Conecta Google Drive para archivos más grandes.');
+    }
+    const id = makeId('pmed');
+    await setDoc(doc(firestoreDb, 'publicMedia', id), {
+      id,
+      ownerUserId: me.id,
+      purpose,
+      mimeType,
+      dataUrl,
+      sizeBytes: Math.round((base64Data.length * 3) / 4),
+      createdAt: nowIso(),
+    });
+    return { id, url: dataUrl, sizeBytes: Math.round((base64Data.length * 3) / 4) } as T;
+  }
+
+  // ---------- 4. CONFIG & DRIVE ----------
+  if (pathname === '/api/config' && method === 'PUT') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Permiso denegado.');
+    const siteKeys = new Set([
+      'appName', 'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
+      'appIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
+      'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
+      'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
+      'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
+      'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
+      'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl',
+    ]);
+    const driveKeys = new Set([
+      'driveOwnerEmail', 'driveScriptUrl',
+    ]);
+    const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site'));
+    const nextSite: Record<string, unknown> = {
+      ...(siteSnap.exists() ? siteSnap.data() : buildDefaultSiteConfig()),
+    };
+    const driveSnap = await fetchDriveConfig();
+    const nextDrive: Record<string, unknown> = { ...(driveSnap || {}) };
+    let driveChanged = false;
+
+    for (const [k, v] of Object.entries(body)) {
+      if (siteKeys.has(k)) nextSite[k] = v;
+      if (driveKeys.has(k)) {
+        nextDrive[k] = v;
+        driveChanged = true;
+      }
+    }
+    const now = nowIso();
+    nextSite.updatedAt = now;
+    await setDoc(doc(firestoreDb, 'config', 'site'), nextSite);
+    if (driveChanged) {
+      nextDrive.updatedAt = now;
+      await setDoc(doc(firestoreDb, 'config', 'drive'), nextDrive);
+    }
+    await logAudit(me, 'config_actualizada', 'config', 'site', 'Configuración general actualizada.');
+    return { config: { ...nextSite, ...nextDrive } } as T;
+  }
+
+  if (pathname === '/api/drive/script-template' && method === 'GET') {
+    return { code: VESO_APPS_SCRIPT_CODE } as T;
+  }
+
+  if (pathname === '/api/drive/connect' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const scriptUrl = validateDriveScriptUrl(String(body.scriptUrl || ''));
+    if (!scriptUrl) {
+      throw new Error('Pega la URL válida de Apps Script que termina en /exec.');
+    }
+    const result = await callAppsScript(scriptUrl, { action: 'init' }, 30000);
+    const existing = (await fetchDriveConfig()) || {};
+    const nextDrive = {
+      ...existing,
+      ...(result.folderIds || {}),
+      driveScriptUrl: scriptUrl,
+      driveFolderUrls: result.urls || {},
+      driveLastSyncAt: nowIso(),
+      driveLastSyncError: null,
+      updatedAt: nowIso(),
+    };
+    await setDoc(doc(firestoreDb, 'config', 'drive'), nextDrive);
+    return { ok: true, folderIds: result.folderIds || {}, urls: result.urls || {} } as T;
+  }
+
+  if (pathname === '/api/drive/sync-now' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const usersSnap = await getDocs(query(collection(firestoreDb, 'users'), limit(150)));
+    const logsSnap = await getDocs(query(collection(firestoreDb, 'treatmentLogs'), limit(150)));
+    let syncedPatients = 0;
+    let syncedLogs = 0;
+    for (const d of usersSnap.docs) {
+      const ok = await syncPatientRowToDrive(d.data() as PublicUser);
+      if (ok) syncedPatients += 1;
+    }
+    for (const d of logsSnap.docs) {
+      const ok = await syncTrackingRowToDrive(d.data() as TreatmentProgressEntry);
+      if (ok) syncedLogs += 1;
+    }
+    return { ok: true, syncedPatients, syncedLogs } as T;
+  }
+
+  if (pathname === '/api/drive/collaborator-logo' && method === 'POST') {
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (!validateDriveScriptUrl(scriptUrl)) {
+      throw new Error('Vincula primero Google Drive (Apps Script) para guardar logos en COLABORADORES.');
+    }
+    const dataUrl = String(body.dataUrl || '');
+    const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) throw new Error('Imagen inválida.');
+    const res = await callAppsScript(scriptUrl, {
+      action: 'upload_file',
+      target: 'colaboradores',
+      filename: sanitizeDriveFilename(String(body.filename || 'logo.webp'), '.webp'),
+      mimeType: m[1],
+      base64Data: m[2],
+      replaceByName: true,
+    });
+    return { ok: true, fileId: res.fileId, url: driveFileToImageUrl(res.fileId, res.url) } as T;
+  }
+
+  if (pathname === '/api/drive/multimedia' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (!validateDriveScriptUrl(scriptUrl)) {
+      throw new Error('Vincula primero Google Drive (Apps Script).');
+    }
+    const target = (String(body.target || 'multimedia_fotos') as DriveUploadTarget);
+    const dataUrl = String(body.dataUrl || '');
+    const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) throw new Error('Archivo inválido.');
+    const res = await callAppsScript(scriptUrl, {
+      action: 'upload_file',
+      target,
+      filename: sanitizeDriveFilename(String(body.filename || 'archivo')),
+      mimeType: m[1],
+      base64Data: m[2],
+    });
+    const item: DriveLinkItem = {
+      id: makeId('drv'),
+      category: target === 'multimedia_videos' ? 'video' : target === 'multimedia_documentos' ? 'documento' : 'foto',
+      title: String(body.title || body.filename || 'Archivo'),
+      url: driveFileToImageUrl(res.fileId, res.url),
+      driveFileId: res.fileId || null,
+      driveUrl: res.url || null,
+      subfolder: target,
+      uploadedByName: me.fullName,
+      createdAt: nowIso(),
+    };
+    await setDoc(doc(firestoreDb, 'driveItems', item.id), { ...item, deletedAt: null });
+    return { ok: true, item } as T;
+  }
+
+  if (pathname === '/api/drive-items' && method === 'GET') {
+    const snap = await getDocs(query(collection(firestoreDb, 'driveItems'), limit(100)));
+    const items = snap.docs.map((d) => d.data() as DriveLinkItem & { deletedAt?: string | null }).filter((i) => !i.deletedAt);
+    return { items } as T;
+  }
+
+  if (pathname === '/api/drive-items' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const id = makeId('drv');
+    const item = {
+      id,
+      category: body.category || 'enlace',
+      title: String(body.title || 'Enlace').slice(0, 200),
+      url: String(body.url || ''),
+      driveFileId: null,
+      driveUrl: null,
+      subfolder: 'ENLACES',
+      uploadedByName: me.fullName,
+      createdAt: nowIso(),
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'driveItems', id), item);
+    let syncedToDrive = false;
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (validateDriveScriptUrl(scriptUrl)) {
+      try {
+        await callAppsScript(scriptUrl, {
+          action: 'save_link',
+          date: new Date().toLocaleDateString('es-EC'),
+          title: item.title,
+          url: item.url,
+          uploadedByName: me.fullName,
+        });
+        syncedToDrive = true;
+      } catch {
+        syncedToDrive = false;
+      }
+    }
+    return { item, syncedToDrive } as T;
+  }
+
+  if (pathname.startsWith('/api/drive-items/') && method === 'DELETE') {
+    const id = pathname.split('/')[3];
+    await deleteDoc(doc(firestoreDb, 'driveItems', id));
+    return { ok: true } as T;
+  }
+
+  // ---------- 5. CATALOG CRUD ----------
+  const handleSimpleCrud = async (base: string, colName: string, idPrefix: string) => {
+    if (pathname === base && method === 'GET') {
+      const snap = await getDocs(query(collection(firestoreDb, colName), limit(200)));
+      const items = snap.docs.map((d) => d.data() as { deletedAt?: string | null }).filter((i) => !i.deletedAt);
+      return { items, data: items } as T;
+    }
+    if (pathname === base && method === 'POST') {
+      const id = makeId(idPrefix);
+      const item = stripUndefined({ ...body, id, isActive: body.isActive ?? true, deletedAt: null });
+      await setDoc(doc(firestoreDb, colName, id), item);
+      return { item } as T;
+    }
+    if (pathname.startsWith(`${base}/`) && method === 'PUT') {
+      const id = pathname.slice(base.length + 1);
+      await updateDoc(doc(firestoreDb, colName, id), stripUndefined({ ...body, id }));
+      const snap = await getDoc(doc(firestoreDb, colName, id));
+      return { item: snap.data() } as T;
+    }
+    if (pathname.startsWith(`${base}/`) && method === 'DELETE') {
+      const id = pathname.slice(base.length + 1);
+      await deleteDoc(doc(firestoreDb, colName, id));
+      return { ok: true } as T;
+    }
+    return null;
+  };
+
+  if (pathname.startsWith('/api/specialties')) {
+    const r = await handleSimpleCrud('/api/specialties', 'specialties', 'spec');
+    if (r) return r;
+  }
+  if (pathname.startsWith('/api/services')) {
+    const r = await handleSimpleCrud('/api/services', 'services', 'srv');
+    if (r) return r;
+  }
+  if (pathname.startsWith('/api/combos')) {
+    const r = await handleSimpleCrud('/api/combos', 'combos', 'cmb');
+    if (r) return r;
+  }
+
+  if (pathname.startsWith('/api/collaborators')) {
+    if (pathname === '/api/collaborators' && method === 'GET') {
+      const snap = await getDocs(query(collection(firestoreDb, 'collaborators'), limit(100)));
+      const items = snap.docs.map((d) => d.data() as CollaboratorPartner).filter((i) => !i.deletedAt);
+      return { items } as T;
+    }
+    if (pathname === '/api/collaborators' && method === 'POST') {
+      const id = makeId('col');
+      const accessCode = String(body.accessCode || '').trim();
+      const pub = stripUndefined({
+        id,
+        name: String(body.name || '').trim(),
+        ownerName: body.ownerName ? String(body.ownerName).trim() : '',
+        category: String(body.category || '').trim(),
+        logoUrl: String(body.logoUrl || ''),
+        description: String(body.description || ''),
+        vipBenefits: Array.isArray(body.vipBenefits) ? body.vipBenefits : [],
+        defaultPoints: Number(body.defaultPoints || 0),
+        isActive: body.isActive ?? true,
+        deletedAt: null,
+      });
+      await setDoc(doc(firestoreDb, 'collaborators', id), pub);
+      if (accessCode) {
+        await setDoc(doc(firestoreDb, 'collaboratorSecrets', id), {
+          collaboratorId: id,
+          accessCode,
+          updatedAt: nowIso(),
+        });
+      }
+      return { item: pub } as T;
+    }
+    if (pathname.startsWith('/api/collaborators/') && method === 'PUT') {
+      const id = pathname.split('/')[3];
+      const accessCode = typeof body.accessCode === 'string' ? body.accessCode.trim() : '';
+      const updates: Record<string, unknown> = { ...body };
+      delete updates.accessCode;
+      await updateDoc(doc(firestoreDb, 'collaborators', id), stripUndefined(updates));
+      if (accessCode) {
+        await setDoc(doc(firestoreDb, 'collaboratorSecrets', id), {
+          collaboratorId: id,
+          accessCode,
+          updatedAt: nowIso(),
+        });
+      }
+      const snap = await getDoc(doc(firestoreDb, 'collaborators', id));
+      return { item: snap.data() } as T;
+    }
+    if (pathname.startsWith('/api/collaborators/') && method === 'DELETE') {
+      const id = pathname.split('/')[3];
+      await deleteDoc(doc(firestoreDb, 'collaborators', id));
+      await deleteDoc(doc(firestoreDb, 'collaboratorSecrets', id)).catch(() => undefined);
+      return { ok: true } as T;
+    }
+  }
+
+  // ---------- 6. EVENTS & ATOMIC RSVP ----------
+  if (pathname.startsWith('/api/events/') && pathname.endsWith('/rsvp') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión para inscribirte.');
+    const eventId = pathname.split('/')[3];
+    const eventRef = doc(firestoreDb, 'events', eventId);
+    const rsvpRef = doc(firestoreDb, 'events', eventId, 'rsvps', me.id);
+    const [evtSnap, rsvpSnap] = await Promise.all([getDoc(eventRef), getDoc(rsvpRef)]);
+    if (!evtSnap.exists()) throw new Error('Evento no encontrado.');
+    const evt = evtSnap.data() as EventItem;
+    const currentCount = Number(evt.registeredCount || 0);
+    const batch = writeBatch(firestoreDb);
+    if (rsvpSnap.exists()) {
+      batch.delete(rsvpRef);
+      batch.update(eventRef, { registeredCount: Math.max(0, currentCount - 1) });
+      await batch.commit();
+      return { joined: false } as T;
+    }
+    batch.set(rsvpRef, { userId: me.id, userName: me.fullName, createdAt: nowIso() });
+    batch.update(eventRef, { registeredCount: currentCount + 1 });
+    await batch.commit();
+    return { joined: true } as T;
+  }
+
+  if (pathname.startsWith('/api/events/') && pathname.endsWith('/info-request') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión para pedir información.');
+    const eventId = pathname.split('/')[3];
+    await createNotificationDoc(me, {
+      title: 'Solicitud de información de evento',
+      body: `${me.fullName} pidió información sobre el evento ${eventId}. ${String(body.message || '')}`.trim(),
+      category: 'evento',
+      recipientRoles: ['superadmin', 'admin', 'gerente'],
+    });
+    return { ok: true } as T;
+  }
+
+  if (pathname.startsWith('/api/events')) {
+    const r = await handleSimpleCrud('/api/events', 'events', 'evt');
+    if (r) return r;
+  }
+
+  // ---------- 7. USERS ----------
+  if (pathname === '/api/users' && method === 'GET') {
+    const roleFilter = parsed.searchParams.get('role');
+    const includeDeleted = parsed.searchParams.get('includeDeleted') === 'true';
+    const colRef = collection(firestoreDb, 'users');
+    const q = roleFilter ? query(colRef, where('role', '==', roleFilter), limit(150)) : query(colRef, limit(150));
+    const snap = await getDocs(q);
+    let data = snap.docs.map((d) => d.data() as PublicUser);
+    if (!includeDeleted) data = data.filter((u) => !u.deletedAt);
+    return { data } as T;
+  }
+
+  if (pathname === '/api/users' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const username = String(body.username || '').trim();
+    const id = makeId('usr');
+    const now = nowIso();
+    const newUser: PublicUser = stripUndefined({
+      id,
+      username,
+      fullName: String(body.fullName || username).trim(),
+      email: String(body.email || usernameToSyntheticEmail(username)).trim(),
+      phone: String(body.phone || '').trim(),
+      role: (body.role || 'paciente') as UserRole,
+      isActive: true,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      avatarUrl: '/pwa-192x192.png',
+      driveFolderId: null,
+      collaboratorId: null,
+      points: Number(body.points || 0),
+      isVip: Boolean(body.isVip),
+      vipSince: body.isVip ? now : null,
+      vipExpiresAt: null,
+      isMinor: Boolean(body.isMinor),
+      guardianName: body.guardianName || null,
+      guardianConsent: Boolean(body.guardianConsent),
+      acceptedPolicies: true,
+      acceptedDataHandling: true,
+      diseases: Array.isArray(body.diseases) ? body.diseases : [],
+      formResponses: body.formResponses || {},
+      nationalId: String(body.nationalId || '').trim(),
+    });
+    await setDoc(doc(firestoreDb, 'users', id), newUser);
+    void syncPatientRowToDrive(newUser);
+    await logAudit(me, 'usuario_creado', 'user', id, `Usuario creado: ${newUser.fullName}`);
+    return { user: newUser } as T;
+  }
+
+  if (pathname.startsWith('/api/users/') && pathname.endsWith('/restore') && method === 'POST') {
+    const id = pathname.split('/')[3];
+    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: null, isActive: true, updatedAt: nowIso() });
+    return { ok: true } as T;
+  }
+
+  if (pathname.startsWith('/api/users/') && method === 'PUT') {
+    const id = pathname.split('/')[3];
+    const updates = stripUndefined({ ...body, updatedAt: nowIso() });
+    delete updates.password;
+    delete updates.id;
+    await updateDoc(doc(firestoreDb, 'users', id), updates);
+    const snap = await getDoc(doc(firestoreDb, 'users', id));
+    const user = snap.data() as PublicUser;
+    if (user) void syncPatientRowToDrive(user);
+    return { user } as T;
+  }
+
+  if (pathname.startsWith('/api/users/') && method === 'DELETE') {
+    const id = pathname.split('/')[3];
+    if (id === 'usr_superadmin_andrey') throw new Error('El SuperAdmin principal está protegido.');
+    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
+    return { ok: true } as T;
+  }
+
+  // ---------- 8. GIFT CARDS & REQUESTS ----------
+  if (pathname === '/api/gift-cards' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [] } as T;
+    const colRef = collection(firestoreDb, 'giftCards');
+    const q =
+      me.role === 'paciente'
+        ? query(colRef, where('ownerUserId', '==', me.id), limit(50))
+        : query(colRef, limit(100));
+    const snap = await getDocs(q);
+    const data = snap.docs
+      .map((d) => d.data() as GiftCardRecord)
+      .filter((c) => !c.deletedAt)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { data } as T;
+  }
+
+  if (pathname === '/api/gift-cards' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
+    const cardType = body.cardType === 'regalo_temporal' ? 'regalo_temporal' : 'vip';
+    const balanceUsd = Number(body.balanceUsd || 0);
+    if (cardType === 'regalo_temporal' && balanceUsd > 50) {
+      throw new Error('Las Gift Cards de regalo temporal tienen un máximo de $50 USD.');
+    }
+    const now = new Date();
+    const expiresAt =
+      cardType === 'regalo_temporal'
+        ? new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString()
+        : body.expiresAt || null;
+
+    const ownerName = String(body.ownerName || 'Paciente VESO').trim();
+    const id = makeId('gc');
+    const code = String(body.code || generateGiftCardCode(ownerName)).toUpperCase();
+    const points = Math.max(0, Math.round(Number(body.points || 0)));
+    const tx: GiftCardTransaction = {
+      id: makeId('tx'),
+      type: 'emision',
+      amountUsd: balanceUsd,
+      pointsDelta: points,
+      note: String(body.note || (cardType === 'regalo_temporal' ? `Regalo de ${me.fullName} (3 días)` : 'Emisión de tarjeta')),
+      byUserName: me.fullName,
+      at: now.toISOString(),
+    };
+    const card: GiftCardRecord & { updatedAt: string; deletedAt: string | null } = {
+      id,
+      code,
+      ownerUserId: String(body.ownerUserId || me.id),
+      ownerName,
+      issuedByUserId: me.id,
+      issuedByName: me.fullName,
+      cardType,
+      status: 'activa',
+      balanceUsd,
+      points,
+      imageUrl: String(body.imageUrl || ''),
+      note: String(body.note || ''),
+      expiresAt,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      transactions: [{ ...tx, byUserId: me.id } as GiftCardTransaction],
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'giftCards', id), card);
+    await logAudit(me, 'giftcard_emitida', 'giftCard', id, `Gift Card ${code} emitida a ${ownerName}`);
+    return { card } as T;
+  }
+
+  if (pathname.startsWith('/api/gift-cards/') && pathname.endsWith('/mutate') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    const cardId = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'giftCards', cardId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Tarjeta no encontrada.');
+    const card = snap.data() as GiftCardRecord & { updatedAt: string };
+    const balanceDelta = Number(body.balanceDelta || 0);
+    const pointsDelta = Math.round(Number(body.pointsDelta || 0));
+    const nextBalance = Math.max(0, Number((Number(card.balanceUsd || 0) + balanceDelta).toFixed(2)));
+    const nextPoints = Math.max(0, Math.round(Number(card.points || 0) + pointsDelta));
+    const nextStatus = (body.status || card.status) as GiftCardRecord['status'];
+    const tx: GiftCardTransaction & { byUserId: string } = {
+      id: makeId('tx'),
+      type:
+        body.status && body.status !== card.status
+          ? 'estado'
+          : balanceDelta > 0
+            ? 'recarga'
+            : balanceDelta < 0
+              ? 'consumo'
+              : pointsDelta >= 0
+                ? 'puntos_sumados'
+                : 'puntos_canjeados',
+      amountUsd: balanceDelta,
+      pointsDelta,
+      note: String(body.note || 'Actualización'),
+      byUserId: me.id,
+      byUserName: me.fullName,
+      at: nowIso(),
+    };
+    const nextTxs = [tx, ...(card.transactions || [])].slice(0, 80);
+    await updateDoc(ref, {
+      balanceUsd: nextBalance,
+      points: nextPoints,
+      status: nextStatus,
+      transactions: nextTxs,
+      updatedAt: nowIso(),
+      ...(body.note ? { note: String(body.note).slice(0, 600) } : {}),
+    });
+    const updatedSnap = await getDoc(ref);
+    return { card: updatedSnap.data() } as T;
+  }
+
+  if (pathname === '/api/gift-card-requests' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [] } as T;
+    const colRef = collection(firestoreDb, 'giftCardRequests');
+    const q = isManagerRole(me.role)
+      ? query(colRef, limit(100))
+      : query(colRef, where('requesterUserId', '==', me.id), limit(50));
+    const snap = await getDocs(q);
+    const data = snap.docs
+      .map((d) => d.data() as GiftCardRequest)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { data } as T;
+  }
+
+  if (pathname === '/api/gift-card-requests' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión para solicitar una Gift Card.');
+    const id = makeId('gcr');
+    const reqDoc: GiftCardRequest = {
+      id,
+      requesterUserId: me.id,
+      requesterUsername: me.username,
+      fullName: String(body.fullName || me.fullName),
+      nationalId: String(body.nationalId || me.nationalId || ''),
+      amountUsd: Math.max(1, Number(body.amountUsd || 0)),
+      isFirstTime: Boolean(body.isFirstTime),
+      bonusPoints: Number(body.bonusPoints || 0),
+      status: 'pendiente',
+      createdAt: nowIso(),
+      resolvedAt: null,
+      resolvedByUserId: null,
+      resolvedByName: null,
+      note: String(body.note || ''),
+      requestType: body.requestType === 'recarga' ? 'recarga' : 'nueva',
+      giftCardId: body.giftCardId || null,
+      paymentBank: String(body.paymentBank || ''),
+      paymentReceipt: String(body.paymentReceipt || ''),
+      paymentNote: String(body.paymentNote || ''),
+    };
+    await setDoc(doc(firestoreDb, 'giftCardRequests', id), reqDoc);
+    await createNotificationDoc(me, {
+      title: 'Nueva solicitud de Gift Card',
+      body: `${reqDoc.fullName} solicitó $${reqDoc.amountUsd.toFixed(2)}.`,
+      category: 'vip',
+      recipientRoles: ['superadmin', 'admin', 'gerente'],
+    }).catch(() => undefined);
+    return { request: reqDoc } as T;
+  }
+
+  if (pathname.startsWith('/api/gift-card-requests/') && pathname.endsWith('/resolve') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const reqId = pathname.split('/')[3];
+    const reqRef = doc(firestoreDb, 'giftCardRequests', reqId);
+    const snap = await getDoc(reqRef);
+    if (!snap.exists()) throw new Error('Solicitud no encontrada.');
+    const r = snap.data() as GiftCardRequest;
+    const status = body.decision === 'aprobar' || body.status === 'aprobada' ? 'aprobada' : 'rechazada';
+    await updateDoc(reqRef, {
+      status,
+      resolvedAt: nowIso(),
+      resolvedByUserId: me.id,
+      resolvedByName: me.fullName,
+      note: String(body.note || r.note || ''),
+    });
+    if (status === 'aprobada') {
+      if (r.requestType === 'recarga' && r.giftCardId) {
+        await handleVesoApiRequest(`/api/gift-cards/${r.giftCardId}/mutate`, {
+          method: 'POST',
+          body: JSON.stringify({
+            balanceDelta: r.amountUsd,
+            pointsDelta: r.bonusPoints || 0,
+            note: 'Recarga aprobada',
+          }),
+        });
+      } else {
+        await handleVesoApiRequest('/api/gift-cards', {
+          method: 'POST',
+          body: JSON.stringify({
+            ownerUserId: r.requesterUserId,
+            ownerName: r.fullName,
+            cardType: 'vip',
+            balanceUsd: r.amountUsd,
+            points: r.bonusPoints || 0,
+            note: 'Solicitud aprobada',
+          }),
+        });
+      }
+    }
+    return { ok: true } as T;
+  }
+
+  // ---------- 9. QR LOOKUP & MANAGE ----------
+  if (pathname.startsWith('/api/qr/lookup/') && method === 'GET') {
+    const code = decodeURIComponent(pathname.slice('/api/qr/lookup/'.length)).trim().toUpperCase();
+    const q = query(collection(firestoreDb, 'giftCards'), where('code', '==', code), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) throw new Error('No encontramos ninguna Gift Card con ese código.');
+    const card = snap.docs[0].data() as GiftCardRecord;
+    let patient: PublicUser | null = null;
+    try {
+      const pSnap = await getDoc(doc(firestoreDb, 'users', card.ownerUserId));
+      if (pSnap.exists()) patient = pSnap.data() as PublicUser;
+    } catch {
+      patient = null;
+    }
+    const expired =
+      card.expiresAt && new Date(card.expiresAt).getTime() < Date.now() && card.status === 'activa';
+    return {
+      giftCard: {
+        id: card.id,
+        code: card.code,
+        ownerUserId: card.ownerUserId,
+        ownerName: card.ownerName,
+        isVip: Boolean(patient?.isVip ?? card.cardType === 'vip'),
+        cardType: card.cardType,
+        status: expired ? 'vencida' : card.status,
+        points: card.points,
+        balanceUsd: card.balanceUsd,
+        expiresAt: card.expiresAt,
+        note: card.note,
+        imageUrl: card.imageUrl,
+      },
+      patient: patient
+        ? {
+            id: patient.id,
+            username: patient.username,
+            fullName: patient.fullName,
+            phone: patient.phone,
+            nationalId: patient.nationalId || '',
+            diseases: patient.diseases || [],
+            isVip: patient.isVip,
+            points: patient.points,
+            avatarUrl: patient.avatarUrl,
+            isActive: patient.isActive,
+          }
+        : null,
+      expiredMessage: expired ? 'Esta Gift Card temporal ya venció.' : null,
+    } as T;
+  }
+
+  if (pathname === '/api/qr/manage' && method === 'POST') {
+    const code = String(body.code || '').trim().toUpperCase();
+    const q = query(collection(firestoreDb, 'giftCards'), where('code', '==', code), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) throw new Error('Gift Card no encontrada.');
+    const card = snap.docs[0].data() as GiftCardRecord;
+    if (body.balanceDelta || body.pointsDelta || body.status) {
+      await handleVesoApiRequest(`/api/gift-cards/${card.id}/mutate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          balanceDelta: body.balanceDelta,
+          pointsDelta: body.pointsDelta,
+          status: body.status,
+          note: body.note,
+        }),
+      });
+    }
+    if (body.patientUpdates && card.ownerUserId) {
+      await updateDoc(doc(firestoreDb, 'users', card.ownerUserId), {
+        ...stripUndefined(body.patientUpdates),
+        updatedAt: nowIso(),
+      }).catch(() => undefined);
+    }
+    return handleVesoApiRequest<T>(`/api/qr/lookup/${encodeURIComponent(code)}`);
+  }
+
+  // ---------- 10. BOOKINGS ----------
+  if (pathname === '/api/bookings' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [] } as T;
+    const colRef = collection(firestoreDb, 'bookings');
+    const q = isOperationalRole(me.role)
+      ? query(colRef, limit(100))
+      : query(colRef, where('patientUserId', '==', me.id), limit(50));
+    const snap = await getDocs(q);
+    const data = snap.docs
+      .map((d) => d.data() as BookingRecord & { deletedAt?: string | null })
+      .filter((b) => !b.deletedAt)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { data } as T;
+  }
+
+  if (pathname === '/api/bookings' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Debes iniciar sesión para agendar.');
+    const id = makeId('bok');
+    const now = nowIso();
+    const booking: BookingRecord & { updatedAt: string; deletedAt: string | null } = {
+      id,
+      patientUserId: me.id,
+      patientName: me.fullName,
+      items: Array.isArray(body.items) ? body.items : [],
+      totalUsd: Number(body.totalUsd || 0),
+      giftCardCode: body.giftCardCode || null,
+      giftCardDiscountUsd: Number(body.giftCardDiscountUsd || 0),
+      finalUsd: Number(body.finalUsd ?? body.totalUsd ?? 0),
+      pointsEarned: Number(body.pointsEarned || 0),
+      status: 'pendiente',
+      paymentNote: String(body.paymentNote || ''),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'bookings', id), booking);
+    await createNotificationDoc(me, {
+      title: 'Nueva reserva recibida',
+      body: `${me.fullName} agendó una cita por $${booking.finalUsd.toFixed(2)}.`,
+      category: 'cita',
+      recipientRoles: ['superadmin', 'admin', 'gerente'],
+    }).catch(() => undefined);
+    return { booking } as T;
+  }
+
+  if (pathname.startsWith('/api/bookings/') && pathname.endsWith('/status') && method === 'POST') {
+    const id = pathname.split('/')[3];
+    await updateDoc(doc(firestoreDb, 'bookings', id), { status: body.status, updatedAt: nowIso() });
+    return { ok: true } as T;
+  }
+
+  // ---------- 11. GOALS & STAFF AGENDA ----------
+  if (pathname === '/api/goals' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { items: [] } as T;
+    const colRef = collection(firestoreDb, 'goals');
+    const q = isOperationalRole(me.role)
+      ? query(colRef, limit(100))
+      : query(colRef, where('assignedUserId', '==', me.id), limit(50));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => d.data() as GoalChecklistItem & { deletedAt?: string | null }).filter((g) => !g.deletedAt);
+    return { items } as T;
+  }
+
+  if (pathname === '/api/goals' && method === 'POST') {
+    const id = makeId('gol');
+    const item = { ...body, id, status: 'pendiente', checkedAt: null, confirmedByUserId: null, confirmedByName: null, confirmedAt: null, createdAt: nowIso(), deletedAt: null };
+    await setDoc(doc(firestoreDb, 'goals', id), item);
+    return { item } as T;
+  }
+
+  if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
+    const id = pathname.split('/')[3];
+    await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso() });
+    return { ok: true } as T;
+  }
+
+  if (pathname.startsWith('/api/goals/') && pathname.endsWith('/confirm') && method === 'POST') {
+    const me = await getCurrentProfile();
+    const id = pathname.split('/')[3];
+    await updateDoc(doc(firestoreDb, 'goals', id), {
+      status: 'confirmado',
+      confirmedByUserId: me?.id || '',
+      confirmedByName: me?.fullName || '',
+      confirmedAt: nowIso(),
+    });
+    return { ok: true } as T;
+  }
+
+  if (pathname.startsWith('/api/staff-agenda')) {
+    const r = await handleSimpleCrud('/api/staff-agenda', 'staffAgenda', 'agd');
+    if (r) return r;
+  }
+
+  // ---------- 12. TREATMENT LOGS ----------
+  if (pathname === '/api/treatment-logs' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [] } as T;
+    const colRef = collection(firestoreDb, 'treatmentLogs');
+    const q = isOperationalRole(me.role)
+      ? query(colRef, limit(100))
+      : query(colRef, where('patientUserId', '==', me.id), limit(50));
+    const snap = await getDocs(q);
+    const data = snap.docs
+      .map((d) => d.data() as TreatmentProgressEntry & { recordedAt?: string; deletedAt?: string | null })
+      .filter((t) => !t.deletedAt)
+      .sort((a, b) => String(b.recordedAt || '').localeCompare(String(a.recordedAt || '')));
+    return { data } as T;
+  }
+
+  if (pathname === '/api/treatment-logs' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Debes iniciar sesión.');
+    const id = makeId('trt');
+    const now = new Date();
+    const entry: TreatmentProgressEntry & {
+      recordedAt: string;
+      recordedByUserId: string;
+      deletedAt: string | null;
+    } = {
+      id,
+      patientUserId: String(body.patientUserId || me.id),
+      patientName: String(body.patientName || me.fullName),
+      conditionName: String(body.conditionName || 'Seguimiento'),
+      score: Math.min(10, Math.max(1, Number(body.score || 5))),
+      title: String(body.title || 'Registro de avance'),
+      notes: String(body.notes || ''),
+      photoMediaId: body.photoMediaId || null,
+      photoUrl: body.photoUrl ? await resolvePublicMediaUrl(String(body.photoUrl)) : null,
+      recordedAt: now.toISOString(),
+      recordedDate: body.recordedDate || now.toLocaleDateString('es-EC'),
+      recordedTime: body.recordedTime || now.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+      recordedByUserId: me.id,
+      recordedByName: me.fullName,
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'treatmentLogs', id), entry);
+    void syncTrackingRowToDrive(entry, me.username);
+    return { entry } as T;
+  }
+
+  // ---------- 13. NOTIFICATIONS ----------
+  if (pathname === '/api/notifications' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [], presets: DEFAULT_NOTIFICATION_PRESETS } as T;
+    const colRef = collection(firestoreDb, 'notifications');
+    let docs: Record<string, unknown>[] = [];
+    if (isManagerRole(me.role)) {
+      const snap = await getDocs(query(colRef, limit(60)));
+      docs = snap.docs.map((d) => d.data() as Record<string, unknown>);
+    } else {
+      const [byUser, byRole] = await Promise.all([
+        getDocs(query(colRef, where('recipientUserIds', 'array-contains', me.id), limit(40))),
+        getDocs(query(colRef, where('recipientRoles', 'array-contains', me.role), limit(40))),
+      ]);
+      const seen = new Set<string>();
+      for (const s of [...byUser.docs, ...byRole.docs]) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        docs.push(s.data() as Record<string, unknown>);
+      }
+    }
+    const data = docs
+      .filter((d) => !d.deletedAt)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .map((d) => decorateNotification(d, me.id));
+
+    return { data, presets: DEFAULT_NOTIFICATION_PRESETS } as T;
+  }
+
+  if (pathname === '/api/notifications' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
+    const item = await createNotificationDoc(me, {
+      title: String(body.title || 'Notificación VESO'),
+      body: String(body.body || ''),
+      category: (body.category as NotificationItem['category']) || 'general',
+      recipientUserIds: Array.isArray(body.recipientUserIds) ? body.recipientUserIds : [],
+      recipientRoles: Array.isArray(body.recipientRoles) ? body.recipientRoles : [],
+    });
+    return { item: decorateNotification(item as unknown as Record<string, unknown>, me.id) } as T;
+  }
+
+  if (pathname.startsWith('/api/notifications/') && pathname.endsWith('/read') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) return { ok: false } as T;
+    const id = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'notifications', id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const readBy = new Set<string>(Array.isArray(snap.data().readByUserIds) ? snap.data().readByUserIds : []);
+      readBy.add(me.id);
+      await updateDoc(ref, { readByUserIds: Array.from(readBy).slice(0, 200) });
+    }
+    return { ok: true } as T;
+  }
+
+  // ---------- 14. STATS, AUDIT & BACKUPS ----------
+  if (pathname === '/api/stats' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const [usrSnap, bokSnap, gcSnap, golSnap, trtSnap] = await Promise.all([
+      getDocs(query(collection(firestoreDb, 'users'), limit(200))),
+      getDocs(query(collection(firestoreDb, 'bookings'), limit(200))),
+      getDocs(query(collection(firestoreDb, 'giftCards'), limit(200))),
+      getDocs(query(collection(firestoreDb, 'goals'), limit(200))),
+      getDocs(query(collection(firestoreDb, 'treatmentLogs'), limit(200))),
+    ]);
+    const users = usrSnap.docs.map((d) => d.data() as PublicUser).filter((u) => !u.deletedAt);
+    const bookings = bokSnap.docs.map((d) => d.data() as BookingRecord);
+    const gcs = gcSnap.docs.map((d) => d.data() as GiftCardRecord);
+    const goals = golSnap.docs.map((d) => d.data() as GoalChecklistItem);
+    const logs = trtSnap.docs.map((d) => d.data() as TreatmentProgressEntry);
+
+    const bookingsByStatus: Record<string, number> = {};
+    const serviceCounts = new Map<string, number>();
+    let totalRevenueUsd = 0;
+    for (const b of bookings) {
+      bookingsByStatus[b.status] = (bookingsByStatus[b.status] || 0) + 1;
+      if (b.status === 'completada') totalRevenueUsd += Number(b.finalUsd || 0);
+      for (const it of b.items || []) {
+        serviceCounts.set(it.name, (serviceCounts.get(it.name) || 0) + 1);
+      }
+    }
+    const topServices = Array.from(serviceCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+
+    const avgTreatmentScore =
+      logs.length > 0 ? Number((logs.reduce((s, l) => s + Number(l.score || 0), 0) / logs.length).toFixed(1)) : 0;
+
+    const live = isLivePublishedHost();
+    const res: StatsResponse = {
+      kpis: {
+        totalPatients: users.filter((u) => u.role === 'paciente').length,
+        vipCount: users.filter((u) => u.isVip).length,
+        totalBookings: bookings.length,
+        completedBookings: bookings.filter((b) => b.status === 'completada').length,
+        totalRevenueUsd: Number(totalRevenueUsd.toFixed(2)),
+        totalPointsIssued: gcs.reduce((s, g) => s + Number(g.points || 0), 0),
+        activeGiftCards: gcs.filter((g) => g.status === 'activa').length,
+        giftCardBalanceTotal: Number(gcs.reduce((s, g) => s + Number(g.balanceUsd || 0), 0).toFixed(2)),
+        goalsPending: goals.filter((g) => g.status === 'pendiente').length,
+        goalsCoral: goals.filter((g) => g.status === 'marcado').length,
+        goalsConfirmed: goals.filter((g) => g.status === 'confirmado').length,
+        avgTreatmentScore,
+        treatmentEntries: logs.length,
+      },
+      bookingsByStatus,
+      topServices,
+      system: {
+        version: VESO_APP_VERSION,
+        env: live ? 'production' : 'development',
+        uptimeSec: 0,
+        totalRequests: 0,
+        totalErrors: 0,
+        slowRequests: 0,
+        avgLatencyMs: 0,
+        bandwidthInKb: 0,
+        bandwidthOutKb: 0,
+        activeRealtimeClients: 0,
+        backupsCount: 0,
+      },
+    };
+    return res as T;
+  }
+
+  if (pathname === '/api/audit-logs' && method === 'GET') {
+    const snap = await getDocs(
+      query(collection(firestoreDb, 'auditLogs'), orderBy('at', 'desc'), limit(30))
+    ).catch(() => getDocs(query(collection(firestoreDb, 'auditLogs'), limit(30))));
+    return { data: snap.docs.map((d) => d.data()) } as T;
+  }
+
+  if (pathname === '/api/backups' && method === 'GET') {
+    return { backups: [] } as T;
+  }
+
+  if (pathname === '/api/backups' && method === 'POST') {
+    return { ok: true, message: 'Firebase respalda automáticamente los datos en la nube.' } as T;
+  }
+
+  if (pathname === '/api/backups/restore' && method === 'POST') {
+    return { ok: true, message: 'Los respaldos se administran desde Firebase Console.' } as T;
+  }
+
+  throw new Error(`Operación no disponible en modo nube: ${method} ${pathname}`);
+}
+
+export async function exportCsvFromFirestore(
+  type: 'pacientes' | 'reservas' | 'giftcards' | 'tratamientos' | 'auditoria'
+): Promise<void> {
+  const escapeCell = (v: unknown) => {
+    const s = String(v ?? '').replace(/"/g, '""');
+    return `"${s}"`;
+  };
+  let headers: string[] = [];
+  let rows: Array<Array<unknown>> = [];
+
+  if (type === 'pacientes') {
+    const snap = await getDocs(query(collection(firestoreDb, 'users'), limit(500)));
+    headers = ['ID', 'Usuario', 'Nombre', 'Rol', 'Teléfono', 'VIP', 'Puntos'];
+    rows = snap.docs.map((d) => {
+      const u = d.data() as PublicUser;
+      return [u.id, u.username, u.fullName, u.role, u.phone, u.isVip ? 'Sí' : 'No', u.points];
+    });
+  } else if (type === 'reservas') {
+    const snap = await getDocs(query(collection(firestoreDb, 'bookings'), limit(500)));
+    headers = ['ID', 'Paciente', 'Estado', 'Total USD', 'Final USD', 'Fecha'];
+    rows = snap.docs.map((d) => {
+      const b = d.data() as BookingRecord;
+      return [b.id, b.patientName, b.status, b.totalUsd, b.finalUsd, b.createdAt];
+    });
+  } else if (type === 'giftcards') {
+    const snap = await getDocs(query(collection(firestoreDb, 'giftCards'), limit(500)));
+    headers = ['Código', 'Titular', 'Tipo', 'Estado', 'Saldo USD', 'Puntos', 'Vence'];
+    rows = snap.docs.map((d) => {
+      const g = d.data() as GiftCardRecord;
+      return [g.code, g.ownerName, g.cardType, g.status, g.balanceUsd, g.points, g.expiresAt || ''];
+    });
+  } else if (type === 'tratamientos') {
+    const snap = await getDocs(query(collection(firestoreDb, 'treatmentLogs'), limit(500)));
+    headers = ['Fecha', 'Paciente', 'Condición', 'Puntaje', 'Título', 'Notas'];
+    rows = snap.docs.map((d) => {
+      const t = d.data() as TreatmentProgressEntry;
+      return [t.recordedDate, t.patientName, t.conditionName, t.score, t.title, t.notes];
+    });
+  } else {
+    const snap = await getDocs(query(collection(firestoreDb, 'auditLogs'), limit(500)));
+    headers = ['Fecha', 'Usuario', 'Rol', 'Acción', 'Resumen'];
+    rows = snap.docs.map((d) => {
+      const a = d.data() as Record<string, unknown>;
+      return [a.at, a.actorName, a.actorRole, a.action, a.summary];
+    });
+  }
+
+  const csv = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `veso-${type}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function subscribeVesoLiveUpdates(
+  user: PublicUser,
+  callbacks: {
+    onNotification?: (latestTitle?: string, latestBody?: string) => void;
+    onGiftCardsChanged?: () => void;
+    onGoalsChanged?: () => void;
+    onConfigChanged?: () => void;
+  }
+): () => void {
+  const unsubs: Unsubscribe[] = [];
+
+  try {
+    unsubs.push(
+      onSnapshot(
+        doc(firestoreDb, 'config', 'site'),
+        () => callbacks.onConfigChanged?.(),
+        (err) => console.warn('config snapshot:', err.message)
+      )
+    );
+
+    const ntfQ = isManagerRole(user.role)
+      ? query(collection(firestoreDb, 'notifications'), limit(20))
+      : query(collection(firestoreDb, 'notifications'), where('recipientUserIds', 'array-contains', user.id), limit(20));
+
+    let initialized = false;
+    const seenIds = new Set<string>();
+    unsubs.push(
+      onSnapshot(
+        ntfQ,
+        (snap) => {
+          if (!initialized) {
+            snap.docs.forEach((d) => seenIds.add(d.id));
+            initialized = true;
+            return;
+          }
+          for (const change of snap.docChanges()) {
+            if (change.type === 'added' && !seenIds.has(change.doc.id)) {
+              seenIds.add(change.doc.id);
+              const d = change.doc.data() as Record<string, unknown>;
+              callbacks.onNotification?.(String(d.title || 'Nueva notificación'), String(d.body || ''));
+            }
+          }
+        },
+        (err) => console.warn('notifications snapshot:', err.message)
+      )
+    );
+
+    if (user.role !== 'colaborador') {
+      const gcQ =
+        user.role === 'paciente'
+          ? query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', user.id), limit(30))
+          : query(collection(firestoreDb, 'giftCards'), limit(50));
+      unsubs.push(
+        onSnapshot(
+          gcQ,
+          () => callbacks.onGiftCardsChanged?.(),
+          (err) => console.warn('giftCards snapshot:', err.message)
+        )
+      );
+    }
+
+    if (['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role)) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(firestoreDb, 'goals'), limit(50)),
+          () => callbacks.onGoalsChanged?.(),
+          (err) => console.warn('goals snapshot:', err.message)
+        )
+      );
+    }
+  } catch (err) {
+    console.warn('No se pudo suscribir a cambios en tiempo real:', err);
+  }
+
+  return () => {
+    for (const u of unsubs) {
+      try {
+        u();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}

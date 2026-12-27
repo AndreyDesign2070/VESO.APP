@@ -1,0 +1,342 @@
+@import "tailwindcss";
+
+:root {
+  --veso-purple: #412a56;
+  --veso-coral: #ffb5c0;
+  --veso-coral-deep: #e290a5;
+  --veso-white: #ffffff;
+  --veso-ink: #1d1822;
+  --veso-tint-purple: #f6f3f8;
+  --veso-tint-coral: #fff0f3;
+  --veso-border: #e5dce9;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--veso-white);
+    color: var(--veso-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  .font-veso-script {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-style: italic;
+    font-weight: 600;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes veso-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.veso-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: veso-marquee 26s linear infinite;
+  will-change: transform;
+}
+
+.veso-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes veso-fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.veso-fade-in {
+  animation: veso-fade-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veso-marquee-track {
+    animation: none;
+  }
+  .veso-fade-in {
+    animation: none;
+  }
+}
+
+/* Barra inferior con zona segura iOS */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Ocultar scrollbar horizontal sutilmente */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* === VESO VISUAL FX START (revertible con data-veso-fx) === */
+html:not([data-veso-fx="on"]) .veso-parallax-orb,
+html:not([data-veso-fx="on"]) .veso-parallax-orb-slow {
+  display: none;
+}
+
+html[data-veso-fx="on"] {
+  --veso-scroll-y: 0px;
+  --veso-scroll-shift: 0;
+  --veso-shadow-soft: 0 10px 28px -12px rgba(65, 42, 86, 0.16), 0 2px 6px -2px rgba(65, 42, 86, 0.06);
+  --veso-neu-raised: 5px 5px 12px rgba(65, 42, 86, 0.1), -5px -5px 12px rgba(255, 255, 255, 0.92);
+  --veso-neu-pressed: inset 3px 3px 7px rgba(65, 42, 86, 0.12), inset -3px -3px 7px rgba(255, 255, 255, 0.85);
+}
+
+@keyframes veso-mesh-drift {
+  0%, 100% {
+    background-position: 0% 50%, 100% 0%, 50% 100%;
+  }
+  50% {
+    background-position: 24% 36%, 80% 24%, 40% 80%;
+  }
+}
+
+@keyframes veso-orb-float {
+  0%, 100% {
+    transform: translate3d(0, calc(var(--veso-scroll-y, 0px) * -0.06), 0) scale(1);
+  }
+  50% {
+    transform: translate3d(10px, calc(var(--veso-scroll-y, 0px) * -0.06 - 10px), 0) scale(1.04);
+  }
+}
+
+/* 1. GRADIENT MESH (morado #412a56 + coral #ffb5c0 / #e290a5) */
+html[data-veso-fx="on"] .veso-mesh-bg {
+  background-color: #412a56;
+  background-image:
+    radial-gradient(ellipse 68% 62% at 12% 18%, rgba(255, 181, 192, 0.42) 0%, rgba(255, 181, 192, 0) 64%),
+    radial-gradient(ellipse 62% 58% at 88% 14%, rgba(226, 144, 165, 0.46) 0%, rgba(226, 144, 165, 0) 62%),
+    radial-gradient(ellipse 75% 65% at 52% 96%, rgba(255, 181, 192, 0.30) 0%, rgba(65, 42, 86, 0) 68%);
+  background-size: 130% 130%, 125% 125%, 130% 130%;
+  animation: veso-mesh-drift 18s ease-in-out infinite;
+}
+
+html[data-veso-fx="on"] .veso-mesh-canvas {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(ellipse 52% 42% at 4% 4%, rgba(255, 181, 192, 0.24) 0%, rgba(255, 255, 255, 0) 65%),
+    radial-gradient(ellipse 46% 38% at 96% 10%, rgba(226, 144, 165, 0.16) 0%, rgba(255, 255, 255, 0) 68%),
+    radial-gradient(ellipse 50% 44% at 88% 92%, rgba(65, 42, 86, 0.06) 0%, rgba(255, 255, 255, 0) 66%),
+    radial-gradient(ellipse 45% 40% at 10% 88%, rgba(255, 240, 243, 0.85) 0%, rgba(255, 255, 255, 0) 68%);
+  background-attachment: fixed;
+}
+
+html[data-veso-fx="on"] .veso-mesh-card {
+  background-color: #412a56;
+  background-image:
+    radial-gradient(ellipse 78% 82% at 10% 0%, rgba(255, 181, 192, 0.34) 0%, rgba(255, 181, 192, 0) 62%),
+    radial-gradient(ellipse 72% 78% at 95% 100%, rgba(226, 144, 165, 0.40) 0%, rgba(65, 42, 86, 0) 64%);
+}
+
+/* 2. GLASSMORPHISM (translúcido sobre fondos de marca) */
+html[data-veso-fx="on"] .veso-glass-nav {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-color: rgba(226, 144, 165, 0.28) !important;
+  box-shadow: 0 4px 22px -10px rgba(65, 42, 86, 0.14);
+}
+
+html[data-veso-fx="on"] .veso-glass-sidebar {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 240, 243, 0.88) 0%,
+    rgba(246, 243, 248, 0.86) 52%,
+    rgba(255, 255, 255, 0.90) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-color: rgba(226, 144, 165, 0.30) !important;
+}
+
+html[data-veso-fx="on"] .veso-glass-light {
+  background-color: rgba(255, 255, 255, 0.80) !important;
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 22px 48px -18px rgba(65, 42, 86, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html[data-veso-fx="on"] .veso-glass-dark {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 181, 192, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 24px -10px rgba(29, 24, 34, 0.32);
+}
+
+html[data-veso-fx="on"] .veso-glass-toast {
+  background: linear-gradient(135deg, rgba(65, 42, 86, 0.92), rgba(65, 42, 86, 0.84)) !important;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 181, 192, 0.45);
+}
+
+/* 3. NEUMORPHISM (sombras suaves en botones, filtros y recuadros) */
+html[data-veso-fx="on"] .veso-neu-btn {
+  box-shadow: var(--veso-neu-raised);
+  transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+html[data-veso-fx="on"] .veso-neu-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 6px 8px 16px rgba(65, 42, 86, 0.13), -4px -4px 10px rgba(255, 255, 255, 0.95);
+}
+
+html[data-veso-fx="on"] .veso-neu-btn:active {
+  transform: translateY(0);
+  box-shadow: var(--veso-neu-pressed);
+}
+
+html[data-veso-fx="on"] .veso-neu-cta {
+  box-shadow:
+    0 8px 18px -6px rgba(65, 42, 86, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+html[data-veso-fx="on"] .veso-neu-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
+html[data-veso-fx="on"] .veso-neu-cta:active {
+  transform: translateY(0);
+  box-shadow: inset 0 2px 6px rgba(29, 24, 34, 0.25);
+}
+
+/* Elevación suave neumórfica para controles secundarios en toda la app */
+html[data-veso-fx="on"] main button:not([class*="bg-[#412a56]"]):not([class*="bg-white/"]):not(.veso-bento-card):not([class*="rounded-full"]) {
+  box-shadow: 3px 3px 8px rgba(65, 42, 86, 0.08), -3px -3px 8px rgba(255, 255, 255, 0.88);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+html[data-veso-fx="on"] main button:not([class*="bg-[#412a56]"]):not([class*="bg-white/"]):not(.veso-bento-card):not([class*="rounded-full"]):active {
+  box-shadow: var(--veso-neu-pressed);
+}
+
+html[data-veso-fx="on"] main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+html[data-veso-fx="on"] main select,
+html[data-veso-fx="on"] main textarea {
+  box-shadow: inset 2px 2px 5px rgba(65, 42, 86, 0.05), inset -2px -2px 5px rgba(255, 255, 255, 0.8);
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+
+html[data-veso-fx="on"] main input:focus,
+html[data-veso-fx="on"] main select:focus,
+html[data-veso-fx="on"] main textarea:focus {
+  box-shadow: 0 0 0 3px rgba(255, 181, 192, 0.35), inset 1px 1px 3px rgba(65, 42, 86, 0.05);
+}
+
+/* 4. BENTO GRID & TARJETAS COHESIVAS */
+html[data-veso-fx="on"] .veso-bento-card {
+  box-shadow: var(--veso-shadow-soft);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+html[data-veso-fx="on"] .veso-bento-card:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 16px 32px -14px rgba(65, 42, 86, 0.22), 0 4px 10px -4px rgba(226, 144, 165, 0.22);
+}
+
+html[data-veso-fx="on"] main .rounded-3xl:not(.veso-mesh-card):not(.veso-mesh-bg) {
+  box-shadow: var(--veso-shadow-soft);
+}
+
+html[data-veso-fx="on"] main .rounded-3xl.bg-white {
+  background-color: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(229, 220, 233, 0.85);
+}
+
+html[data-veso-fx="on"] [role="dialog"] > .bg-white,
+html[data-veso-fx="on"] [role="dialog"] > form.bg-white {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(255, 181, 192, 0.42);
+  box-shadow: 0 28px 60px -20px rgba(65, 42, 86, 0.38);
+}
+
+/* 5. PARALLAX (capas suaves ligadas al scroll) */
+html[data-veso-fx="on"] .veso-parallax-bg {
+  transform: translate3d(0, calc(var(--veso-scroll-y, 0px) * 0.14), 0) scale(1.08);
+  will-change: transform;
+}
+
+html[data-veso-fx="on"] .veso-parallax-layer {
+  transform: translate3d(0, calc(var(--veso-scroll-y, 0px) * -0.04), 0);
+  will-change: transform;
+}
+
+html[data-veso-fx="on"] .veso-parallax-orb {
+  will-change: transform;
+  animation: veso-orb-float 11s ease-in-out infinite;
+}
+
+html[data-veso-fx="on"] .veso-parallax-orb-slow {
+  will-change: transform;
+  animation: veso-orb-float 15s ease-in-out infinite reverse;
+}
+
+html[data-veso-fx="on"] .veso-marquee-parallax {
+  transform: translate3d(calc(var(--veso-scroll-y, 0px) * -0.08), calc(var(--veso-scroll-y, 0px) * 0.025), 0);
+  will-change: transform;
+}
+
+html[data-veso-fx="on"] .veso-gallery-parallax {
+  transform: translate3d(0, calc(var(--veso-scroll-y, 0px) * 0.035 - 10px), 0) scale(1.1);
+  will-change: transform;
+  transition: transform 180ms ease-out;
+}
+
+html[data-veso-fx="on"] .veso-bento-card:hover .veso-gallery-parallax {
+  transform: translate3d(0, calc(var(--veso-scroll-y, 0px) * 0.035 - 14px), 0) scale(1.13);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-veso-fx="on"] .veso-mesh-bg,
+  html[data-veso-fx="on"] .veso-parallax-orb,
+  html[data-veso-fx="on"] .veso-parallax-orb-slow {
+    animation: none;
+  }
+  html[data-veso-fx="on"] .veso-parallax-bg,
+  html[data-veso-fx="on"] .veso-parallax-layer,
+  html[data-veso-fx="on"] .veso-marquee-parallax,
+  html[data-veso-fx="on"] .veso-gallery-parallax {
+    transform: none;
+  }
+  html[data-veso-fx="on"] .veso-bento-card:hover,
+  html[data-veso-fx="on"] .veso-neu-btn:hover,
+  html[data-veso-fx="on"] .veso-neu-cta:hover {
+    transform: none;
+  }
+}
+/* === VESO VISUAL FX END === */
