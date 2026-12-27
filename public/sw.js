@@ -1,4 +1,4 @@
-const CACHE_NAME = 'veso-integral-v2';
+const CACHE_NAME = 'veso-integral-v3';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -110,7 +110,7 @@ self.addEventListener('push', (event) => {
       body: payload.body || 'Tienes una nueva notificación.',
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
-      vibrate: [180, 90, 180],
+      vibrate: [260, 100, 260, 100, 180],
       tag: payload.tag || 'veso-notif',
       renotify: true,
       data: { url: payload.url || '/?tab=notificaciones' },
@@ -126,7 +126,7 @@ self.addEventListener('message', (event) => {
         body: body || 'Nueva notificación disponible.',
         icon: '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
-        vibrate: [180, 90, 180],
+        vibrate: [260, 100, 260, 100, 180],
         tag: tag || 'veso-live',
         renotify: true,
         data: { url: url || '/?tab=notificaciones' },

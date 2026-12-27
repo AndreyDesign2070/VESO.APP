@@ -7,7 +7,7 @@ interface InstallAppButtonProps {
   compact?: boolean;
   appTitle?: string;
   iconUrl?: string;
-  variant?: 'purple' | 'white' | 'outline' | 'coral';
+  variant?: 'purple' | 'white' | 'outline' | 'coral' | 'collab';
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
 }
@@ -55,6 +55,7 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
     white: 'bg-white text-[#412a56] hover:bg-[#f6f3f8]',
     outline: 'border border-[#e5dce9] bg-white text-[#412a56] hover:bg-[#f6f3f8]',
     coral: 'bg-[#ffb5c0] text-[#412a56] hover:bg-[#e290a5] shadow-sm font-bold',
+    collab: 'bg-[#1d1822] text-[#ffb5c0] border-2 border-[#ffb5c0] hover:bg-[#2a2231] shadow-[0_7px_16px_-3px_rgba(29,24,34,0.55)] font-bold',
   };
 
   return (
@@ -67,7 +68,7 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
         } ${styleMap[variant]}`}
         aria-label={`Crear icono de ${appTitle} en tu teléfono`}
       >
-        <Download className={`h-4 w-4 ${variant === 'coral' ? 'text-[#412a56]' : 'text-[#e290a5]'}`} />
+        <Download className={`h-4 w-4 ${variant === 'coral' ? 'text-[#412a56]' : variant === 'collab' ? 'text-[#ffb5c0]' : 'text-[#e290a5]'}`} />
         <span>{label}</span>
       </button>
 

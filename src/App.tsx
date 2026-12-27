@@ -30,6 +30,7 @@ import {
   Save,
   Share2,
   Handshake,
+  ShieldCheck,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiRequest, clearETagCache, setAuthToken, uploadMediaFile } from './lib/api';
@@ -49,6 +50,7 @@ import { ShareInstallModal } from './components/ShareInstallModal';
 import { CollaboratorMarquee } from './components/CollaboratorMarquee';
 import { DigitalCardPreview } from './components/DigitalCardPreview';
 import { AuthModal } from './components/AuthModal';
+import { PasswordInput } from './components/PasswordInput';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AboutContactView, EventsView, PaymentsInfoView } from './components/InfoPagesView';
 import type {
@@ -160,6 +162,15 @@ export default function App() {
   const [ptsEditing, setPtsEditing] = useState<ServiceItem | null>(null);
   const [ptsBusy, setPtsBusy] = useState(false);
 
+  const [forcedNewPwd, setForcedNewPwd] = useState('');
+  const [forcedConfirmPwd, setForcedConfirmPwd] = useState('');
+  const [forcedPwdError, setForcedPwdError] = useState<string | null>(null);
+  const [forcedPwdBusy, setForcedPwdBusy] = useState(false);
+
+  const handleSplashFinish = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
   const isAdminOrSuper = Boolean(user && ['superadmin', 'admin'].includes(user.role));
   const isManager = Boolean(user && ['superadmin', 'admin', 'gerente'].includes(user.role));
   const isEmpleado = Boolean(user && user.role === 'empleado');
@@ -170,8 +181,12 @@ export default function App() {
 
   useEffect(() => {
     registerVesoServiceWorker();
-    applyDynamicManifest(scannerMode, bootstrap?.config.appIconUrl);
-  }, [scannerMode, bootstrap?.config.appIconUrl]);
+    applyDynamicManifest(
+      scannerMode,
+      bootstrap?.config.appIconUrl,
+      bootstrap?.config.collaboratorAppIconUrl
+    );
+  }, [scannerMode, bootstrap?.config.appIconUrl, bootstrap?.config.collaboratorAppIconUrl]);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -454,9 +469,13 @@ export default function App() {
     return (
       <Suspense fallback={<ScreenLoader />}>
         <CollaboratorScannerPage
-          iconUrl={bootstrap?.config.appIconUrl || '/pwa-192x192.png'}
+          iconUrl={
+            bootstrap?.config.collaboratorAppIconUrl ||
+            bootstrap?.config.appIconUrl ||
+            '/pwa-192x192.png'
+          }
           onExitToApp={() => {
-            window.location.assign('/');
+            window.close();
           }}
         />
       </Suspense>
@@ -468,7 +487,7 @@ export default function App() {
       <SplashScreen
         imageUrl={bootstrap?.config.splashImageUrl || '/splash-veso.jpg'}
         tagline={bootstrap?.config.heroTitle || 'Tu piel en las mejores manos'}
-        onFinish={() => setShowSplash(false)}
+        onFinish={handleSplashFinish}
       />
     );
   }
@@ -544,7 +563,7 @@ export default function App() {
   const managerServices = allServices.length > 0 ? allServices : services;
 
   return (
-    <div className="min-h-screen bg-white text-[#1d1822] veso-mesh-canvas">
+    <div className="min-h-screen max-w-full overflow-x-clip bg-white text-[#1d1822] veso-mesh-canvas">
       {/* Menú lateral fijo en computadora/tablet */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[#e5dce9] lg:bg-[#f6f3f8] veso-glass-sidebar">
         <div className="flex items-center gap-3 border-b border-[#e5dce9] px-5 py-4">
@@ -723,44 +742,43 @@ export default function App() {
       )}
 
       {/* Área principal */}
-      <div className="lg:pl-64">
+      <div className="lg:pl-64 max-w-full overflow-x-clip">
         {/* Encabezado compacto */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 backdrop-blur-md sm:px-6 veso-glass-nav">
-          <div className="flex items-center gap-2">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 backdrop-blur-md sm:px-6 max-w-full veso-glass-nav">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#412a56] hover:bg-[#f6f3f8] lg:hidden"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#412a56] hover:bg-[#f6f3f8] lg:hidden"
               aria-label="Abrir menú"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <button type="button" onClick={() => navigate('veso')} className="flex items-center gap-2 whitespace-nowrap cursor-pointer">
+            <button
+              type="button"
+              onClick={() => navigate('veso')}
+              className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+            >
               <img
                 src={config.appIconUrl || '/pwa-192x192.png'}
                 alt="VESO"
-                className="h-8 w-8 rounded-full object-cover lg:hidden"
+                className="h-8 w-8 shrink-0 rounded-full object-cover lg:hidden"
               />
-              <span className="text-base font-bold tracking-tight text-[#412a56]">{config.appName}</span>
+              <span className="flex min-w-0 flex-col items-start leading-tight">
+                <span className="truncate text-sm sm:text-base font-bold tracking-tight text-[#412a56]">
+                  {config.appName}
+                </span>
+                <span
+                  className="mt-0.5 inline-flex shrink-0 items-center rounded-md bg-[#ffb5c0] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#412a56]"
+                  aria-label={`Rol activo: ${ROLE_BADGE_LABELS[user.role]}`}
+                >
+                  {ROLE_BADGE_LABELS[user.role]}
+                </span>
+              </span>
             </button>
-            <span
-              className="inline-flex shrink-0 items-center rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#412a56]"
-              aria-label={`Rol activo: ${ROLE_BADGE_LABELS[user.role]}`}
-            >
-              {ROLE_BADGE_LABELS[user.role]}
-            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowShareModal(true)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#ffb5c0] px-3 text-xs font-bold text-[#412a56] hover:bg-[#e290a5] cursor-pointer whitespace-nowrap shrink-0"
-              aria-label="Compartir app e instalar con QR"
-            >
-              <Share2 className="h-4 w-4" />
-              <span className="hidden sm:inline">Compartir</span>
-            </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <InstallAppButton
               label="Crear icono"
               compact
@@ -825,7 +843,16 @@ export default function App() {
               {activeTab === 'veso' && (
                 <div className="space-y-6 veso-fade-in">
                   {/* Hero */}
-                  <section className="relative overflow-hidden rounded-3xl bg-[#412a56] p-6 text-white sm:p-8 veso-mesh-bg veso-bento-card">
+                  <section className="relative overflow-hidden rounded-3xl bg-[#412a56] p-5 text-white sm:p-8 veso-mesh-bg veso-bento-card">
+                    <button
+                      type="button"
+                      onClick={() => setShowShareModal(true)}
+                      className="absolute right-3.5 top-3.5 z-20 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#ffb5c0] px-3 text-xs font-bold text-[#412a56] hover:bg-[#e290a5] cursor-pointer whitespace-nowrap sm:right-5 sm:top-5"
+                      aria-label="Compartir app e instalar con QR"
+                    >
+                      <Share2 className="h-4 w-4 shrink-0" />
+                      <span>Compartir</span>
+                    </button>
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute -left-10 -top-12 h-44 w-44 rounded-full bg-[#ffb5c0]/25 blur-3xl veso-parallax-orb"
@@ -847,9 +874,9 @@ export default function App() {
                       </>
                     )}
                     <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between veso-parallax-layer">
-                      <div className="max-w-xl">
-                        <p className="font-veso-script text-xl text-[#ffb5c0]">{config.tagline}</p>
-                        <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl text-balance">
+                      <div className="max-w-xl min-w-0">
+                        <p className="font-veso-script text-xl text-[#ffb5c0] pr-28 sm:pr-0">{config.tagline}</p>
+                        <h1 className="mt-1 text-2xl sm:text-4xl font-bold tracking-tight text-balance pr-24 sm:pr-0">
                           {config.heroTitle}
                         </h1>
                         <p className="mt-2 text-sm leading-relaxed text-white/85">
@@ -1318,7 +1345,7 @@ export default function App() {
               {activeTab === 'escaner_qr' && user && canUseQrScanner && (
                 <CollaboratorScannerPage
                   embeddedUser={user}
-                  iconUrl={config.appIconUrl || '/pwa-192x192.png'}
+                  iconUrl={config.collaboratorAppIconUrl || config.appIconUrl || '/pwa-192x192.png'}
                 />
               )}
 
@@ -1354,65 +1381,65 @@ export default function App() {
         </main>
       </div>
 
-      {/* Menú inferior de 5 ventanas visible en móvil, tablet y computadora (Eventos remarcado con cuadro morado #412a56) */}
+      {/* Menú inferior de 5 ventanas SIEMPRE fijo y visible al hacer scroll */}
       <nav
         aria-label="Navegación inferior"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-center border-t border-[#e5dce9] bg-white/95 px-1 pt-1.5 backdrop-blur-md pb-safe lg:left-64 veso-glass-nav"
+        className="fixed inset-x-0 bottom-0 z-40 grid w-full max-w-full grid-cols-5 items-center overflow-hidden border-t border-[#e5dce9] bg-white/95 px-1 pt-1.5 backdrop-blur-md pb-safe lg:left-64 lg:w-auto veso-glass-nav"
       >
         <button
           type="button"
           onClick={() => navigate('veso')}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
             activeTab === 'veso' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
           }`}
         >
-          <Home className="h-5 w-5" />
-          <span>VESO</span>
+          <Home className="h-5 w-5 shrink-0" />
+          <span className="max-w-full truncate">VESO</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('puntos')}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
             activeTab === 'puntos' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
           }`}
         >
-          <Award className="h-5 w-5" />
-          <span>Puntos</span>
+          <Award className="h-5 w-5 shrink-0" />
+          <span className="max-w-full truncate">Puntos</span>
         </button>
 
         {/* EVENTOS remarcado con un cuadro morado */}
         <button
           type="button"
           onClick={() => navigate('eventos')}
-          className="mx-auto flex min-h-[48px] w-full max-w-[74px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-[#412a56] px-1 text-[10px] font-bold text-white shadow-md veso-neu-cta"
+          className="mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl bg-[#412a56] px-1 text-[9.5px] sm:text-[10px] font-bold text-white shadow-md veso-neu-cta"
         >
-          <Calendar className="h-5 w-5 text-[#e290a5]" />
-          <span>Eventos</span>
+          <Calendar className="h-5 w-5 shrink-0 text-[#e290a5]" />
+          <span className="max-w-full truncate">Eventos</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('membresias')}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
             activeTab === 'membresias' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
           }`}
         >
-          <CreditCard className="h-5 w-5" />
-          <span>Membresías</span>
+          <CreditCard className="h-5 w-5 shrink-0" />
+          <span className="max-w-full truncate">Membresías</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('notificaciones')}
-          className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+          className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
             activeTab === 'notificaciones' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
           }`}
         >
-          <Bell className="h-5 w-5" />
-          <span className="truncate max-w-full">Notificaciones</span>
+          <Bell className="h-5 w-5 shrink-0" />
+          <span className="max-w-full truncate px-0.5">Avisos</span>
           {unreadCount > 0 && (
-            <span className="absolute right-3 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e290a5] px-1 text-[9px] font-bold text-[#412a56] tabular-nums">
+            <span className="absolute right-2 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e290a5] px-1 text-[9px] font-bold text-[#412a56] tabular-nums">
               {unreadCount}
             </span>
           )}
@@ -1548,6 +1575,110 @@ export default function App() {
                 <Save className="h-4 w-4 text-[#ffb5c0]" /> Guardar
               </button>
             </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal obligatorio de cambio de contraseña temporal */}
+      {user.mustChangePassword && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#1d1822]/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setForcedPwdError(null);
+              if (forcedNewPwd.length < 6) {
+                setForcedPwdError('La nueva contraseña debe tener al menos 6 caracteres.');
+                return;
+              }
+              if (forcedNewPwd !== forcedConfirmPwd) {
+                setForcedPwdError('Las contraseñas no coinciden.');
+                return;
+              }
+              setForcedPwdBusy(true);
+              try {
+                const res = await apiRequest<{ user?: PublicUser }>('/api/auth/update-password', {
+                  method: 'POST',
+                  body: JSON.stringify({ newPassword: forcedNewPwd }),
+                });
+                if (res?.user) {
+                  setUser(res.user);
+                } else {
+                  setUser({ ...user, mustChangePassword: false });
+                }
+                setForcedNewPwd('');
+                setForcedConfirmPwd('');
+                setToast({
+                  title: 'Contraseña actualizada',
+                  body: 'Ya puedes usar VESO Integral con tu nueva contraseña.',
+                });
+                window.setTimeout(() => setToast(null), 4000);
+              } catch (err) {
+                setForcedPwdError(err instanceof Error ? err.message : 'No se pudo cambiar la contraseña.');
+              } finally {
+                setForcedPwdBusy(false);
+              }
+            }}
+            className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-[#ffb5c0]">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">Cambia tu contraseña</h3>
+                <p className="text-xs text-[#1d1822]/70">Paso obligatorio para continuar</p>
+              </div>
+            </div>
+            <p className="text-xs text-[#1d1822]/80">
+              Ingresaste con una clave temporal. Crea una contraseña nueva personal (mínimo 6 caracteres) antes de acceder a la app.
+            </p>
+            {forcedPwdError && (
+              <div className="rounded-xl border border-[#e290a5] bg-[#fff0f3] px-3 py-2 text-xs font-semibold text-[#412a56]">
+                {forcedPwdError}
+              </div>
+            )}
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Nueva contraseña</label>
+              <PasswordInput
+                required
+                minLength={6}
+                value={forcedNewPwd}
+                onChange={(e) => setForcedNewPwd(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                wrapperClassName="mt-1"
+                className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] pl-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Confirmar nueva contraseña</label>
+              <PasswordInput
+                required
+                minLength={6}
+                value={forcedConfirmPwd}
+                onChange={(e) => setForcedConfirmPwd(e.target.value)}
+                placeholder="Repite la nueva contraseña"
+                wrapperClassName="mt-1"
+                className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] pl-3 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={forcedPwdBusy}
+              className="w-full min-h-[46px] rounded-xl bg-[#412a56] text-sm font-semibold text-white hover:bg-[#352147] disabled:opacity-60 cursor-pointer"
+            >
+              {forcedPwdBusy ? 'Guardando…' : 'Guardar nueva contraseña'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full min-h-[40px] rounded-xl border border-[#e5dce9] text-xs font-semibold text-[#412a56] cursor-pointer"
+            >
+              Cerrar sesión
+            </button>
           </form>
         </div>
       )}

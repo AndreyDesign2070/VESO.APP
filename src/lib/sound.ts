@@ -32,9 +32,9 @@ export function playVesoNotificationSound(): void {
     const now = ctx.currentTime;
     // Firma acústica elegante de VESO (ligeramente más audible sin ser estridente)
     const notes = [
-      { freq: 659.25, start: 0, dur: 0.18, vol: 0.2 },
-      { freq: 987.77, start: 0.12, dur: 0.2, vol: 0.17 },
-      { freq: 1318.5, start: 0.24, dur: 0.34, vol: 0.14 },
+      { freq: 659.25, start: 0, dur: 0.2, vol: 0.32 },
+      { freq: 987.77, start: 0.12, dur: 0.22, vol: 0.27 },
+      { freq: 1318.5, start: 0.24, dur: 0.38, vol: 0.22 },
     ];
     for (const n of notes) {
       const osc = ctx.createOscillator();
@@ -68,7 +68,7 @@ export async function showSystemNotification(title: string, body: string, url = 
   playVesoNotificationSound();
   if (getVibrationEnabled() && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
-      navigator.vibrate([120, 60, 120]);
+      navigator.vibrate([220, 90, 220, 90, 160]);
     } catch {
       // ignore
     }

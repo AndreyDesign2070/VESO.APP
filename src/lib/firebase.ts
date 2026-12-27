@@ -1,5 +1,12 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import {
+  getAuth,
+  inMemoryPersistence,
+  setPersistence,
+  createUserWithEmailAndPassword,
+  signOut,
+  type Auth,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -13,6 +20,36 @@ export const firebaseAuth = getAuth(firebaseApp);
 export const firestoreDb = firebaseConfig.firestoreDatabaseId
   ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
   : getFirestore(firebaseApp);
+
+const SECONDARY_APP_NAME = 'veso-admin-auth';
+let secondaryAuthInstance: Auth | null = null;
+
+async function getSecondaryAuth(): Promise<Auth> {
+  if (!secondaryAuthInstance) {
+    const existing = getApps().find((a) => a.name === SECONDARY_APP_NAME);
+    const secondaryApp = existing || initializeApp(firebaseConfig, SECONDARY_APP_NAME);
+    secondaryAuthInstance = getAuth(secondaryApp);
+  }
+  await setPersistence(secondaryAuthInstance, inMemoryPersistence);
+  return secondaryAuthInstance;
+}
+
+/**
+ * Crea una cuenta real en Firebase Auth usando una instancia secundaria en memoria
+ * para NO cerrar ni alterar la sesión actual del administrador/gerente.
+ */
+export async function createAuthAccountWithoutSignOut(
+  email: string,
+  password: string
+): Promise<{ uid: string; email: string }> {
+  const secAuth = await getSecondaryAuth();
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+    return { uid: cred.user.uid, email: cred.user.email || email };
+  } finally {
+    await signOut(secAuth).catch(() => undefined);
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

@@ -76,6 +76,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [editPassword, setEditPassword] = useState('');
   const [editDiseases, setEditDiseases] = useState('');
 
+  const [editError, setEditError] = useState<string | null>(null);
   // Modal de clave provisional generada una sola vez
   const [resetResult, setResetResult] = useState<{ username: string; fullName: string; provisionalPassword: string } | null>(null);
   const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
@@ -167,6 +168,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setEditCollabId(u.collaboratorId || '');
     setEditPassword('');
     setEditDiseases((u.diseases || []).join(', '));
+    setEditError(null);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -174,6 +176,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     if (!editing || busy) return;
     setBusy(true);
     setFeedback(null);
+    setEditError(null);
     try {
       const payload: Record<string, unknown> = {
         fullName: editFullName,
@@ -192,16 +195,21 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
       if (editPassword.trim().length >= 6) {
         payload.newPassword = editPassword.trim();
       }
-      await apiRequest(`/api/users/${editing.id}`, {
+      const res = await apiRequest<{ user?: PublicUser; passwordWarning?: string }>(`/api/users/${editing.id}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
       setEditing(null);
       clearETagCache('/api/users');
       onRefresh();
-      setFeedback({ ok: true, text: `Cambios guardados para ${editFullName}.` });
+      setFeedback({
+        ok: true,
+        text: res?.passwordWarning || `Cambios guardados para ${editFullName}.`,
+      });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo actualizar.' });
+      const msg = err instanceof Error ? err.message : 'No se pudo actualizar.';
+      setEditError(msg);
+      setFeedback({ ok: false, text: msg });
     } finally {
       setBusy(false);
     }
@@ -361,7 +369,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
 
       {/* Buscador y filtro de inactivos */}
       <div className="flex flex-wrap gap-2">
-        <div className="relative flex-1 min-w-[220px]">
+        <div className="relative flex-1 min-w-0">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#412a56]/60" />
           <input
             type="text"
@@ -454,8 +462,120 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         </form>
       )}
 
-      {/* Tabla de usuarios */}
-      <div className="overflow-x-auto rounded-3xl border border-[#e5dce9] bg-white">
+      {/* Lista móvil en tarjetas (sin scroll horizontal) */}
+      <div className="space-y-3 md:hidden">
+        {filtered.length === 0 ? (
+          <div className="rounded-3xl border border-[#e5dce9] bg-white px-4 py-8 text-center text-sm text-[#1d1822]/65">
+            No se encontraron usuarios con ese filtro.
+          </div>
+        ) : (
+          filtered.map((u) => {
+            const canResetPwd = canManageAdmins || (u.role !== 'admin' && u.role !== 'superadmin');
+            return (
+              <div
+                key={u.id}
+                className={`rounded-2xl border border-[#e5dce9] p-4 ${u.deletedAt ? 'bg-[#fdf4f6]/70' : 'bg-white'}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-[#412a56]">{u.fullName}</p>
+                    <p className="truncate text-xs text-[#1d1822]/65">@{u.username}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                    <span className="rounded-md bg-[#fff0f3] px-2 py-0.5 text-[10px] font-bold text-[#412a56]">
+                      {ROLE_LABELS[u.role]}
+                    </span>
+                    {isSuperAdminAccount(u) && (
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-[#412a56] px-1.5 py-0.5 text-[10px] font-bold text-[#ffb5c0]">
+                        <ShieldCheck className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#412a56]">
+                  <span className="tabular-nums">
+                    <strong>{u.points} pts</strong> · {u.isVip ? 'VIP' : 'Estándar'}
+                  </span>
+                  <span className="truncate text-[#1d1822]/75">
+                    {u.nationalId || u.formResponses?.cedula ? `CI: ${u.nationalId || u.formResponses?.cedula} · ` : ''}
+                    {u.phone || '—'}
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#f0e9f2] pt-2.5">
+                  <div className="inline-flex items-center gap-1.5 text-xs text-[#412a56]">
+                    <span className="tracking-widest text-[#1d1822]/60">••••••</span>
+                    {!u.deletedAt && canResetPwd && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetPassword(u)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#fff0f3] px-2 text-[11px] font-semibold text-[#412a56] hover:bg-[#ffb5c0] cursor-pointer"
+                        title="Restablecer contraseña temporal"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>Clave</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {u.role === 'colaborador' && !u.deletedAt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}/escaner${u.collaboratorId ? `?aliado=${u.collaboratorId}` : ''}`;
+                          navigator.clipboard?.writeText(url);
+                          setFeedback({ ok: true, text: `Link del escáner QR copiado para ${u.fullName}.` });
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#ffb5c0] px-2 text-xs font-bold text-[#412a56] cursor-pointer"
+                        title="Copiar link escáner QR"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {!u.deletedAt ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(u)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#e5dce9] bg-white px-2.5 text-xs font-semibold text-[#412a56] cursor-pointer"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Editar
+                        </button>
+                        {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeactivate(u)}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border cursor-pointer ${
+                              isSuperAdminAccount(u)
+                                ? 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
+                                : 'border-[#e5dce9] bg-white text-[#412a56]'
+                            }`}
+                            title={isSuperAdminAccount(u) ? 'Cuenta protegida' : 'Desactivar'}
+                          >
+                            {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
+                          </button>
+                        )}
+                      </>
+                    ) : canManageAdmins ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRestore(u)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#412a56] px-2.5 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                        Restaurar
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Tabla de usuarios en pantallas medianas/grandes */}
+      <div className="hidden md:block overflow-hidden rounded-3xl border border-[#e5dce9] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-[#e5dce9] bg-[#fff0f3] text-xs font-semibold text-[#412a56]">
             <tr>
@@ -596,6 +716,11 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 <X className="h-5 w-5" />
               </button>
             </div>
+            {editError && (
+              <div className="rounded-xl border border-[#e290a5] bg-[#fff0f3] px-3 py-2 text-xs font-semibold text-[#412a56]">
+                {editError}
+              </div>
+            )}
             <div>
               <label className="text-xs font-semibold text-[#412a56]">Nombre completo</label>
               <input value={editFullName} onChange={(e) => setEditFullName(e.target.value)} required className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
@@ -694,7 +819,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
               </button>
             </div>
             <p className="text-xs text-[#1d1822]/75">
-              Comparte esta contraseña temporal con <strong>{resetResult.fullName}</strong> (@{resetResult.username}). Solo se muestra esta vez; luego el usuario puede cambiarla desde &quot;Actualizar contraseña&quot;.
+              Comparte esta contraseña temporal con <strong>{resetResult.fullName}</strong> (@{resetResult.username}). Solo se muestra esta vez y el usuario estará <strong>obligado a cambiarla</strong> al iniciar sesión.
             </p>
             <div className="flex items-center justify-between rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] px-4 py-3">
               <span className="font-mono text-lg font-bold tracking-wider text-[#412a56]">

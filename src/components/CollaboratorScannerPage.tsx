@@ -5,7 +5,6 @@ import {
   QrCode,
   Search,
   LogOut,
-  ArrowLeft,
   CheckCircle2,
   AlertTriangle,
   Save,
@@ -63,6 +62,7 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
 }) => {
   const [user, setUser] = useState<PublicUser | null>(embeddedUser);
   const [password, setPassword] = useState('');
+  const [screenClosed, setScreenClosed] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -323,9 +323,37 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
     setLookup(null);
   };
 
+  const handleCloseScreen = () => {
+    stopCamera();
+    try {
+      window.close();
+    } catch {
+      // Algunos navegadores bloquean window.close() si no fue abierta por script
+    }
+    setScreenClosed(true);
+  };
+
+  if (!isEmbedded && screenClosed) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#412a56] px-6 text-center text-white veso-mesh-bg">
+        <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0]/40 bg-white p-6 text-[#1d1822] shadow-2xl">
+          <img
+            src={iconUrl}
+            alt="VESO Colaborador"
+            className="mx-auto h-14 w-14 rounded-2xl border border-[#ffb5c0] object-cover"
+          />
+          <h1 className="text-lg font-bold text-[#412a56]">Sesión cerrada</h1>
+          <p className="text-sm text-[#1d1822]/75">
+            Has salido de la pantalla de colaborador. Ya puedes cerrar esta pestaña o ventana.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const containerClass = isEmbedded
-    ? 'space-y-4 veso-fade-in'
-    : 'relative overflow-hidden min-h-screen bg-[#412a56] px-4 py-6 text-white veso-mesh-bg';
+    ? 'space-y-4 veso-fade-in max-w-full overflow-x-clip'
+    : 'relative overflow-x-clip overflow-y-auto min-h-screen bg-[#412a56] px-4 py-6 text-white veso-mesh-bg';
 
   return (
     <div className={containerClass}>
@@ -356,7 +384,7 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
               compact
               appTitle="Acceso de colaborador VESO"
               iconUrl={iconUrl}
-              variant="coral"
+              variant="collab"
             />
           </div>
         ) : (
@@ -400,14 +428,14 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
             >
               {authLoading ? 'Verificando…' : 'Abrir escáner QR'}
             </button>
-            {onExitToApp && (
+            {(onExitToApp || !isEmbedded) && (
               <button
                 type="button"
-                onClick={onExitToApp}
-                className="mt-3 flex w-full min-h-[42px] items-center justify-center gap-2 text-xs font-semibold text-[#412a56] cursor-pointer"
+                onClick={handleCloseScreen}
+                className="mt-3 flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#e5dce9] bg-[#fff0f3] text-xs font-bold text-[#412a56] hover:bg-[#ffb5c0]/40 cursor-pointer"
               >
-                <ArrowLeft className="h-4 w-4" />
-                Volver a VESO Integral
+                <LogOut className="h-4 w-4" />
+                Salir
               </button>
             )}
           </form>

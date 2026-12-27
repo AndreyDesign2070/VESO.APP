@@ -99,6 +99,7 @@ service cloud.firestore {
         && isOptStr(data, 'heroSubtitle', 400)
         && isOptStr(data, 'heroBannerImageUrl', 2000)
         && isOptStr(data, 'appIconUrl', 2000)
+        && isOptStr(data, 'collaboratorAppIconUrl', 2000)
         && isOptStr(data, 'splashImageUrl', 2000)
         && isOptStr(data, 'scheduleDays', 200)
         && isOptStr(data, 'scheduleHours', 200)
@@ -487,7 +488,7 @@ service cloud.firestore {
 
     match /config/site {
       allow get: if true;
-      allow create, update: if isSignedIn() && isValidSiteConfig(incoming()) && isAdmin();
+      allow create, update: if isSignedIn() && isValidSiteConfig(incoming()) && isManager();
       allow delete: if false;
     }
 
@@ -509,6 +510,7 @@ service cloud.firestore {
           (request.auth.uid == userId && incoming().role == 'paciente')
           || (request.auth.uid == userId && isVerifiedBootstrappedAdmin() && incoming().role == 'superadmin')
           || (isAdmin() && incoming().role != 'superadmin')
+          || (isManager() && incoming().role in ['paciente', 'empleado', 'colaborador'])
           || isSuperAdmin()
         );
       allow update: if isValidId(userId)
@@ -519,6 +521,12 @@ service cloud.firestore {
         && (
           isSuperAdmin()
           || (isAdmin() && existing().role != 'superadmin' && incoming().role != 'superadmin' && userId != 'usr_superadmin_andrey')
+          || (
+            isManager()
+            && existing().role in ['paciente', 'empleado', 'colaborador']
+            && incoming().role in ['paciente', 'empleado', 'colaborador']
+            && userId != 'usr_superadmin_andrey'
+          )
           || (
             isOperational()
             && existing().role == 'paciente'
@@ -535,7 +543,7 @@ service cloud.firestore {
             && incoming().isVip == existing().isVip
             && incoming().isActive == existing().isActive
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'avatarUrl', 'diseases', 'formResponses', 'nationalId', 'updatedAt'
+              'fullName', 'phone', 'avatarUrl', 'diseases', 'formResponses', 'nationalId', 'mustChangePassword', 'updatedAt'
             ])
           )
         );

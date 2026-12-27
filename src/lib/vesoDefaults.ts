@@ -16,6 +16,7 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
     heroSubtitle: 'Atención médica centrada en el bienestar integral de la piel, el cabello y las uñas.',
     heroBannerImageUrl: '',
     appIconUrl: '/pwa-192x192.png',
+    collaboratorAppIconUrl: '',
     splashImageUrl: '/splash-veso.jpg',
     scheduleDays: '',
     scheduleHours: '',

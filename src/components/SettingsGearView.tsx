@@ -641,13 +641,13 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         </div>
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+      <div className="grid grid-cols-4 gap-1.5 w-full">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSection(t.id)}
-            className={`min-h-[40px] shrink-0 rounded-xl px-3.5 text-xs font-semibold cursor-pointer transition-colors ${
+            className={`min-h-[42px] min-w-0 rounded-xl px-1 py-1.5 text-center text-[10.5px] sm:text-xs font-semibold leading-tight break-words cursor-pointer transition-colors ${
               section === t.id
                 ? 'bg-[#412a56] text-[#ffb5c0] shadow-sm'
                 : 'border border-[#ffb5c0]/70 bg-[#fff0f3] text-[#412a56] hover:bg-[#ffb5c0]/30'
@@ -839,7 +839,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Fondo del banner principal */}
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-3.5">
               <div className="flex items-center gap-3">
@@ -877,11 +877,11 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
 
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#e5dce9] bg-[#f6f3f8] p-3.5">
               <div className="flex items-center gap-3">
-                <img src={draft.appIconUrl || '/pwa-192x192.png'} alt="Icono" className="h-14 w-14 rounded-2xl object-cover" />
-                <div>
-                  <p className="text-xs font-bold text-[#412a56]">Icono de la app</p>
+                <img src={draft.appIconUrl || '/pwa-192x192.png'} alt="Icono usuarios" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#412a56]">Icono app (Usuarios)</p>
                   <p className="text-[11px] text-[#1d1822]/65">
-                    {uploadDims.icon ? uploadDims.icon : 'Ancho: 512 px · Alto: 512 px (celular)'}
+                    {uploadDims.icon ? uploadDims.icon : '512 × 512 px'}
                   </p>
                 </div>
               </div>
@@ -890,6 +890,38 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 Cambiar icono
                 <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => setDraft({ ...draft, appIconUrl: url }), undefined, 'icon')} />
               </label>
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#412a56]/25 bg-[#1d1822]/5 p-3.5">
+              <div className="flex items-center gap-3">
+                <img
+                  src={draft.collaboratorAppIconUrl || draft.appIconUrl || '/pwa-192x192.png'}
+                  alt="Icono colaboradores"
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-[#412a56]/30 object-cover"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#412a56]">Icono app (Colaboradores)</p>
+                  <p className="text-[11px] text-[#1d1822]/65">
+                    {uploadDims.collabIcon ? uploadDims.collabIcon : '512 × 512 px (escáner QR)'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg bg-[#1d1822] px-3 py-1.5 text-xs font-semibold text-[#ffb5c0]">
+                  <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                  Cambiar icono
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => setDraft({ ...draft, collaboratorAppIconUrl: url }), undefined, 'collabIcon')} />
+                </label>
+                {draft.collaboratorAppIconUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, collaboratorAppIconUrl: '' })}
+                    className="rounded-lg border border-[#e5dce9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#412a56] cursor-pointer"
+                  >
+                    Restaurar
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-3.5">

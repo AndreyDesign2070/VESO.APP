@@ -18,6 +18,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  updatePassword,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -27,6 +28,7 @@ import {
   SYNTHETIC_EMAIL_DOMAIN,
   OperationType,
   handleFirestoreError,
+  createAuthAccountWithoutSignOut,
 } from './firebase';
 import {
   VESO_APP_VERSION,
@@ -768,9 +770,31 @@ export async function handleVesoApiRequest<T>(
   }
 
   if (pathname === '/api/auth/update-password' && method === 'POST') {
-    throw new Error(
-      'Por seguridad en Firebase Auth, solicita al administrador restablecer tu contraseña.'
-    );
+    const fbUser = firebaseAuth.currentUser;
+    if (!fbUser) throw new Error('Debes iniciar sesión para cambiar tu contraseña.');
+    const newPassword = String(body.newPassword || '').trim();
+    if (newPassword.length < 6) {
+      throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+    try {
+      await updatePassword(fbUser, newPassword);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/requires-recent-login') {
+        throw new Error('Por seguridad, cierra sesión, vuelve a entrar con tu contraseña temporal y cámbiala de inmediato.');
+      }
+      throw new Error(mapFirebaseAuthError(err));
+    }
+    const now = nowIso();
+    await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
+      mustChangePassword: false,
+      updatedAt: now,
+    });
+    const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
+    const user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
+    cachedUserProfile = user;
+    await logAudit(user, 'cambio_password', 'user', user.id, `Contraseña actualizada por ${user.username}`);
+    return { ok: true, user } as T;
   }
 
   if (pathname === '/api/auth/collaborator-login' && method === 'POST') {
@@ -865,10 +889,10 @@ export async function handleVesoApiRequest<T>(
   // ---------- 4. CONFIG & DRIVE ----------
   if (pathname === '/api/config' && method === 'PUT') {
     const me = await getCurrentProfile();
-    if (!me || !isAdminRole(me.role)) throw new Error('Permiso denegado.');
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const siteKeys = new Set([
       'appName', 'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
-      'appIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
+      'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
       'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
       'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
       'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
@@ -1204,22 +1228,45 @@ export async function handleVesoApiRequest<T>(
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const username = String(body.username || '').trim();
-    const id = makeId('usr');
+    const password = String(body.password || '');
+    if (username.length < 3) {
+      throw new Error('El nombre de usuario debe tener al menos 3 caracteres.');
+    }
+    if (password.length < 6) {
+      throw new Error('La contraseña debe tener al menos 6 caracteres.');
+    }
+    const requestedRole = (body.role || 'paciente') as UserRole;
+    if (requestedRole === 'superadmin') {
+      throw new Error('No se puede crear otro SuperAdmin desde aquí.');
+    }
+    if (!isAdminRole(me.role) && !['paciente', 'empleado', 'colaborador'].includes(requestedRole)) {
+      throw new Error('Un gerente solo puede crear pacientes, empleados o colaboradores.');
+    }
+    const synthEmail = String(body.email || '').trim().includes('@')
+      ? String(body.email).trim().toLowerCase()
+      : usernameToSyntheticEmail(username);
+    let authAccount: { uid: string; email: string };
+    try {
+      authAccount = await createAuthAccountWithoutSignOut(synthEmail, password);
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
+    const id = authAccount.uid;
     const now = nowIso();
     const newUser: PublicUser = stripUndefined({
       id,
       username,
       fullName: String(body.fullName || username).trim(),
-      email: String(body.email || usernameToSyntheticEmail(username)).trim(),
+      email: authAccount.email || synthEmail,
       phone: String(body.phone || '').trim(),
-      role: (body.role || 'paciente') as UserRole,
+      role: requestedRole,
       isActive: true,
       deletedAt: null,
       createdAt: now,
       updatedAt: now,
       avatarUrl: '/pwa-192x192.png',
       driveFolderId: null,
-      collaboratorId: null,
+      collaboratorId: body.collaboratorId ? String(body.collaboratorId) : null,
       points: Number(body.points || 0),
       isVip: Boolean(body.isVip),
       vipSince: body.isVip ? now : null,
@@ -1232,11 +1279,90 @@ export async function handleVesoApiRequest<T>(
       diseases: Array.isArray(body.diseases) ? body.diseases : [],
       formResponses: body.formResponses || {},
       nationalId: String(body.nationalId || '').trim(),
+      mustChangePassword: Boolean(body.mustChangePassword),
     });
     await setDoc(doc(firestoreDb, 'users', id), newUser);
     void syncPatientRowToDrive(newUser);
     await logAudit(me, 'usuario_creado', 'user', id, `Usuario creado: ${newUser.fullName}`);
     return { user: newUser } as T;
+  }
+
+  if (pathname.startsWith('/api/users/') && pathname.endsWith('/reset-password') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const id = pathname.split('/')[3];
+    if (id === 'usr_superadmin_andrey') {
+      throw new Error('La cuenta de SuperAdmin principal está protegida y no se puede restablecer.');
+    }
+    const oldRef = doc(firestoreDb, 'users', id);
+    const oldSnap = await getDoc(oldRef);
+    if (!oldSnap.exists()) {
+      throw new Error('Usuario no encontrado.');
+    }
+    const target = oldSnap.data() as PublicUser;
+    if (target.role === 'superadmin') {
+      throw new Error('La cuenta de SuperAdmin está protegida y no se puede restablecer.');
+    }
+    if (!isAdminRole(me.role) && ['admin', 'gerente'].includes(target.role)) {
+      throw new Error('No tienes permiso para restablecer la contraseña de este rol.');
+    }
+
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let suffix = '';
+    const randBytes = new Uint8Array(6);
+    crypto.getRandomValues(randBytes);
+    for (let i = 0; i < 6; i++) {
+      suffix += chars[randBytes[i] % chars.length];
+    }
+    const provisionalPassword = `VESO-${suffix}`;
+    const targetEmail =
+      target.email && target.email.includes('@')
+        ? target.email.toLowerCase()
+        : usernameToSyntheticEmail(target.username);
+
+    const now = nowIso();
+    if (id.startsWith('usr_')) {
+      try {
+        const authAccount = await createAuthAccountWithoutSignOut(targetEmail, provisionalPassword);
+        const migrated: PublicUser = stripUndefined({
+          ...target,
+          id: authAccount.uid,
+          email: authAccount.email || targetEmail,
+          mustChangePassword: true,
+          isActive: true,
+          deletedAt: null,
+          updatedAt: now,
+        });
+        await setDoc(doc(firestoreDb, 'users', authAccount.uid), migrated);
+        if (isAdminRole(me.role)) {
+          await deleteDoc(oldRef).catch(() =>
+            updateDoc(oldRef, { deletedAt: now, isActive: false, updatedAt: now })
+          );
+        } else {
+          await updateDoc(oldRef, { deletedAt: now, isActive: false, updatedAt: now });
+        }
+        await logAudit(
+          me,
+          'password_reset',
+          'user',
+          authAccount.uid,
+          `Contraseña temporal generada para @${target.username} (cambio obligatorio al iniciar sesión)`
+        );
+        return { provisionalPassword, user: migrated, migrated: true } as T;
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code !== 'auth/email-already-in-use') {
+          throw new Error(mapFirebaseAuthError(err));
+        }
+      }
+    }
+
+    // Si ya tiene cuenta real en Firebase Auth, el navegador no puede sobrescribir la clave
+    // de otro usuario sin Firebase Admin SDK (clave de servicio en servidor).
+    await updateDoc(oldRef, { mustChangePassword: true, updatedAt: now }).catch(() => undefined);
+    throw new Error(
+      `El usuario @${target.username} ya tiene acceso activo en Firebase Authentication. Por seguridad de Firebase, para cambiarle la contraseña desde cero hazlo en Firebase Console → Authentication → Users (${targetEmail}), o usa un correo/usuario nuevo.`
+    );
   }
 
   if (pathname.startsWith('/api/users/') && pathname.endsWith('/restore') && method === 'POST') {
@@ -1245,16 +1371,101 @@ export async function handleVesoApiRequest<T>(
     return { ok: true } as T;
   }
 
-  if (pathname.startsWith('/api/users/') && method === 'PUT') {
+  if (pathname.startsWith('/api/users/') && (method === 'PUT' || method === 'PATCH')) {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const id = pathname.split('/')[3];
-    const updates = stripUndefined({ ...body, updatedAt: nowIso() });
-    delete updates.password;
-    delete updates.id;
-    await updateDoc(doc(firestoreDb, 'users', id), updates);
-    const snap = await getDoc(doc(firestoreDb, 'users', id));
+    const targetRef = doc(firestoreDb, 'users', id);
+    const targetSnap = await getDoc(targetRef);
+    if (!targetSnap.exists()) throw new Error('Usuario no encontrado.');
+    const existing = targetSnap.data() as PublicUser;
+
+    if (id === 'usr_superadmin_andrey' || existing.role === 'superadmin') {
+      if (me.role !== 'superadmin') {
+        throw new Error('No tienes permiso para modificar una cuenta de SuperAdmin.');
+      }
+    }
+    if (!isAdminRole(me.role) && !['paciente', 'empleado', 'colaborador'].includes(existing.role)) {
+      throw new Error('No tienes permiso para modificar este rol.');
+    }
+
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+    const allowedFields = [
+      'fullName',
+      'phone',
+      'nationalId',
+      'role',
+      'isVip',
+      'vipSince',
+      'vipExpiresAt',
+      'collaboratorId',
+      'diseases',
+      'points',
+      'isActive',
+      'mustChangePassword',
+      'avatarUrl',
+      'formResponses',
+    ];
+    const updates: Record<string, unknown> = { updatedAt: nowIso() };
+    for (const key of allowedFields) {
+      if (key in body && body[key] !== undefined) {
+        updates[key] = body[key];
+      }
+    }
+    if ((id === 'usr_superadmin_andrey' || existing.role === 'superadmin') && updates.role && updates.role !== 'superadmin') {
+      updates.role = 'superadmin';
+    }
+    if (!isAdminRole(me.role) && updates.role && !['paciente', 'empleado', 'colaborador'].includes(String(updates.role))) {
+      delete updates.role;
+    }
+
+    if (newPassword.length >= 6 && id.startsWith('usr_')) {
+      const targetEmail =
+        existing.email && existing.email.includes('@')
+          ? existing.email.toLowerCase()
+          : usernameToSyntheticEmail(existing.username);
+      try {
+        const authAccount = await createAuthAccountWithoutSignOut(targetEmail, newPassword);
+        const migrated: PublicUser = stripUndefined({
+          ...existing,
+          ...updates,
+          id: authAccount.uid,
+          email: authAccount.email || targetEmail,
+          mustChangePassword: false,
+          updatedAt: nowIso(),
+        });
+        await setDoc(doc(firestoreDb, 'users', authAccount.uid), migrated);
+        if (isAdminRole(me.role)) {
+          await deleteDoc(targetRef).catch(() =>
+            updateDoc(targetRef, { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() })
+          );
+        } else {
+          await updateDoc(targetRef, { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
+        }
+        void syncPatientRowToDrive(migrated);
+        await logAudit(me, 'usuario_editado', 'user', migrated.id, `Usuario actualizado y activado: ${migrated.fullName}`);
+        return { user: migrated, migrated: true } as T;
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code !== 'auth/email-already-in-use') {
+          throw new Error(mapFirebaseAuthError(err));
+        }
+      }
+    }
+
+    await updateDoc(targetRef, stripUndefined(updates));
+    const snap = await getDoc(targetRef);
     const user = snap.data() as PublicUser;
-    if (user) void syncPatientRowToDrive(user);
-    return { user } as T;
+    if (user) {
+      if (user.id === me.id) cachedUserProfile = user;
+      void syncPatientRowToDrive(user);
+    }
+    await logAudit(me, 'usuario_editado', 'user', id, `Usuario actualizado: ${user?.fullName || id}`);
+    const passwordWarning =
+      newPassword.length >= 6
+        ? 'Datos guardados. Para cambiar la contraseña de un usuario ya activo en Firebase Auth, usa Firebase Console → Authentication.'
+        : undefined;
+    return { user, passwordWarning } as T;
   }
 
   if (pathname.startsWith('/api/users/') && method === 'DELETE') {

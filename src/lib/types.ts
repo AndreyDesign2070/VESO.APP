@@ -46,6 +46,7 @@ export interface SiteConfig {
   heroSubtitle: string;
   heroBannerImageUrl?: string;
   appIconUrl: string;
+  collaboratorAppIconUrl?: string;
   splashImageUrl: string;
   scheduleDays: string;
   scheduleHours: string;

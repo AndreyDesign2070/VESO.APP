@@ -17,10 +17,15 @@
     background-color: var(--veso-white);
     color: var(--veso-ink);
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    max-width: 100%;
+    overscroll-behavior-x: none;
   }
 
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
+    max-width: 100%;
+    overscroll-behavior-x: none;
   }
 
   .font-veso-script {
@@ -239,6 +244,29 @@ html[data-veso-fx="on"] main button:not([class*="bg-[#412a56]"]):not([class*="bg
 
 html[data-veso-fx="on"] main button:not([class*="bg-[#412a56]"]):not([class*="bg-white/"]):not(.veso-bento-card):not([class*="rounded-full"]):active {
   box-shadow: var(--veso-neu-pressed);
+}
+
+/* Sombra oscura detrás de botones rosados (mantiene todos los efectos visuales) */
+html[data-veso-fx="on"] button[class*="bg-[#ffb5c0]"],
+html[data-veso-fx="on"] button[class*="bg-[#e290a5]"],
+html[data-veso-fx="on"] a[class*="bg-[#ffb5c0]"],
+html[data-veso-fx="on"] a[class*="bg-[#e290a5]"] {
+  box-shadow: 0 7px 16px -3px rgba(29, 24, 34, 0.46), 0 3px 6px -1px rgba(65, 42, 86, 0.38) !important;
+  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+html[data-veso-fx="on"] button[class*="bg-[#ffb5c0]"]:hover,
+html[data-veso-fx="on"] button[class*="bg-[#e290a5]"]:hover,
+html[data-veso-fx="on"] a[class*="bg-[#ffb5c0]"]:hover,
+html[data-veso-fx="on"] a[class*="bg-[#e290a5]"]:hover {
+  box-shadow: 0 10px 20px -4px rgba(29, 24, 34, 0.54), 0 4px 8px -1px rgba(65, 42, 86, 0.44) !important;
+}
+
+html[data-veso-fx="on"] button[class*="bg-[#ffb5c0]"]:active,
+html[data-veso-fx="on"] button[class*="bg-[#e290a5]"]:active,
+html[data-veso-fx="on"] a[class*="bg-[#ffb5c0]"]:active,
+html[data-veso-fx="on"] a[class*="bg-[#e290a5]"]:active {
+  box-shadow: 0 3px 8px -2px rgba(29, 24, 34, 0.44), inset 0 2px 5px rgba(29, 24, 34, 0.18) !important;
 }
 
 html[data-veso-fx="on"] main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),

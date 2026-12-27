@@ -217,7 +217,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-2 items-end">
-              <div className="flex-1 min-w-[200px]">
+              <div className="flex-1 min-w-0">
                 <label className="block text-[11px] font-semibold text-[#412a56]">Detalle (opcional)</label>
                 <input
                   type="text"
@@ -385,7 +385,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-2 items-end">
-              <div className="flex-1 min-w-[200px]">
+              <div className="flex-1 min-w-0">
                 <label className="block text-[11px] font-semibold text-[#412a56]">Detalle (opcional)</label>
                 <input
                   type="text"
