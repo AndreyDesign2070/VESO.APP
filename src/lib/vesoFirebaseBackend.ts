@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
@@ -123,6 +124,22 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
+function deepStripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => deepStripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) out[k] = deepStripUndefined(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function isLivePublishedHost(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
@@ -155,15 +172,40 @@ export function isRegistrationInFlight(): boolean {
   return activeRegistrationPromise !== null;
 }
 
+const SITE_ONLY_KEYS = new Set([
+  'appName', 'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
+  'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
+  'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
+  'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
+  'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
+  'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
+  'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
+]);
+
+function pickSiteConfigOnly(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (SITE_ONLY_KEYS.has(k) && v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
 async function ensureDefaultSeedIfAdmin(profile: PublicUser): Promise<void> {
   if (!isAdminRole(profile.role) || seedAttemptedForUid === profile.id) return;
   seedAttemptedForUid = profile.id;
   try {
     const cfgSnap = await getDoc(doc(firestoreDb, 'config', 'site'));
     if (!cfgSnap.exists()) {
-      const batch = writeBatch(firestoreDb);
       const now = nowIso();
-      batch.set(doc(firestoreDb, 'config', 'site'), buildDefaultSiteConfig(now));
+      try {
+        await setDoc(
+          doc(firestoreDb, 'config', 'site'),
+          deepStripUndefined(pickSiteConfigOnly(buildDefaultSiteConfig(now) as unknown as Record<string, unknown>))
+        );
+      } catch (cfgErr) {
+        console.warn('No se pudo crear config/site inicial:', cfgErr);
+      }
+      const batch = writeBatch(firestoreDb);
       for (const spec of DEFAULT_SPECIALTIES) {
         batch.set(doc(firestoreDb, 'specialties', spec.id), spec);
       }
@@ -176,8 +218,9 @@ async function ensureDefaultSeedIfAdmin(profile: PublicUser): Promise<void> {
       for (const pre of DEFAULT_NOTIFICATION_PRESETS) {
         batch.set(doc(firestoreDb, 'notificationPresets', pre.id), pre);
       }
-      batch.set(doc(firestoreDb, 'auditLogs', makeId('aud')), {
-        id: makeId('aud'),
+      const auditId = makeId('aud');
+      batch.set(doc(firestoreDb, 'auditLogs', auditId), {
+        id: auditId,
         actorUserId: profile.id,
         actorName: profile.fullName,
         actorRole: profile.role,
@@ -890,6 +933,20 @@ export async function handleVesoApiRequest<T>(
   }
 
   // ---------- 4. CONFIG & DRIVE ----------
+  if (pathname === '/api/config' && method === 'GET') {
+    const defaults = buildDefaultSiteConfig();
+    const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site')).catch(() => null);
+    const driveCfg = await fetchDriveConfig();
+    const siteData = siteSnap && siteSnap.exists() ? (siteSnap.data() as SiteConfig) : defaults;
+    return {
+      config: {
+        ...defaults,
+        ...siteData,
+        ...(driveCfg || {}),
+      },
+    } as T;
+  }
+
   if (pathname === '/api/config' && method === 'PUT') {
     const fbUser = firebaseAuth.currentUser;
     if (!fbUser) {
@@ -903,28 +960,22 @@ export async function handleVesoApiRequest<T>(
         `Tu sesión actual no tiene rol de administración (rol detectado: ${me?.role || 'ninguno'}).`
       );
     }
-    const siteKeys = new Set([
-      'appName', 'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
-      'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
-      'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
-      'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
-      'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
-      'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
-      'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl',
-    ]);
     const driveKeys = new Set([
       'driveOwnerEmail', 'driveScriptUrl',
     ]);
-    const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site'));
-    const nextSite: Record<string, unknown> = {
-      ...(siteSnap.exists() ? siteSnap.data() : buildDefaultSiteConfig()),
-    };
+    const siteSnap = await getDocFromServer(doc(firestoreDb, 'config', 'site')).catch(() =>
+      getDoc(doc(firestoreDb, 'config', 'site'))
+    );
+    const baseSiteRaw = siteSnap.exists()
+      ? (siteSnap.data() as Record<string, unknown>)
+      : (buildDefaultSiteConfig() as unknown as Record<string, unknown>);
+    const nextSite: Record<string, unknown> = pickSiteConfigOnly(baseSiteRaw);
     const driveSnap = await fetchDriveConfig();
     const nextDrive: Record<string, unknown> = { ...(driveSnap || {}) };
     let driveChanged = false;
 
     for (const [k, v] of Object.entries(body)) {
-      if (siteKeys.has(k) && v !== undefined) nextSite[k] = v;
+      if (SITE_ONLY_KEYS.has(k) && k !== 'updatedAt' && v !== undefined) nextSite[k] = v;
       if (driveKeys.has(k) && v !== undefined) {
         nextDrive[k] = v;
         driveChanged = true;
@@ -963,27 +1014,60 @@ export async function handleVesoApiRequest<T>(
     if (!Array.isArray(nextSite.paymentAccounts)) nextSite.paymentAccounts = [];
     if (!Array.isArray(nextSite.vipTiers)) nextSite.vipTiers = [];
 
-    // Validar límites de campos antes de escribir en Firestore
+    // Validar TODOS los límites de campos antes de escribir en Firestore
     const maxLenChecks: Array<[string, number, string]> = [
+      ['appName', 200, 'Nombre de la app'],
+      ['tagline', 400, 'Lema'],
+      ['heroTitle', 400, 'Título principal'],
+      ['heroSubtitle', 800, 'Subtítulo principal'],
       ['heroBannerImageUrl', 900000, 'Banner principal'],
       ['appIconUrl', 900000, 'Icono app (Usuarios)'],
       ['collaboratorAppIconUrl', 900000, 'Icono app (Colaboradores)'],
       ['splashImageUrl', 900000, 'Pantalla inicial'],
       ['giftCardImageUrl', 900000, 'Imagen Gift Card'],
+      ['scheduleDays', 400, 'Días de atención'],
+      ['scheduleHours', 400, 'Horario'],
+      ['scheduleNotes', 3000, 'Notas de horario'],
+      ['aboutTitle', 300, 'Título Quiénes somos'],
       ['aboutSummary', 12000, 'Resumen Quiénes somos'],
+      ['mission', 5000, 'Misión'],
+      ['vision', 5000, 'Visión'],
+      ['contactPhone', 100, 'Teléfono'],
+      ['contactWhatsapp', 100, 'WhatsApp'],
+      ['contactWhatsapp2', 100, 'WhatsApp 2'],
+      ['contactEmail', 200, 'Correo'],
+      ['contactAddress', 1000, 'Dirección'],
+      ['contactInstagram', 500, 'Instagram'],
+      ['contactMapUrl', 4000, 'URL del mapa'],
+      ['paymentIntro', 4000, 'Introducción pagos'],
+      ['policyTitle', 400, 'Título políticas'],
       ['policyText', 15000, 'Políticas'],
+      ['dataHandlingTitle', 400, 'Título manejo de datos'],
       ['dataHandlingText', 15000, 'Manejo de datos'],
     ];
     for (const [key, max, label] of maxLenChecks) {
       const val = nextSite[key];
       if (typeof val === 'string' && val.length > max) {
         throw new Error(
-          `El campo "${label}" supera el tamaño máximo permitido. Conecta Google Drive o sube una imagen más liviana.`
+          `El campo "${label}" supera el máximo permitido (${val.length}/${max}).`
         );
       }
     }
+    const maxListChecks: Array<[string, number, string]> = [
+      ['values', 50, 'Valores'],
+      ['paymentAccounts', 40, 'Cuentas bancarias'],
+      ['banks', 80, 'Bancos'],
+      ['vipTiers', 20, 'Niveles VIP'],
+      ['vipBenefitsSummary', 50, 'Beneficios VIP'],
+    ];
+    for (const [key, max, label] of maxListChecks) {
+      const val = nextSite[key];
+      if (Array.isArray(val) && val.length > max) {
+        throw new Error(`La lista "${label}" supera el máximo de ${max} elementos.`);
+      }
+    }
 
-    const cleanSite = stripUndefined(nextSite);
+    const cleanSite = deepStripUndefined(nextSite);
     const payloadSize = JSON.stringify(cleanSite).length;
     if (payloadSize > 920000) {
       throw new Error(
@@ -997,8 +1081,45 @@ export async function handleVesoApiRequest<T>(
       const code = (err as { code?: string })?.code || '';
       const rawMsg = err instanceof Error ? err.message : String(err);
       if (code === 'permission-denied') {
+        let srvRole = 'unknown';
+        let srvExists = false;
+        let driveProbe = 'unknown';
+        try {
+          const uSnap = await getDocFromServer(doc(firestoreDb, 'users', fbUser.uid));
+          srvExists = uSnap.exists();
+          srvRole = srvExists ? String(uSnap.data()?.role ?? 'missing') : 'NO_DOC';
+        } catch (uErr) {
+          srvRole = `ERR:${(uErr as { code?: string })?.code || 'unknown'}`;
+        }
+        try {
+          const dSnap = await getDocFromServer(doc(firestoreDb, 'config', 'drive'));
+          driveProbe = dSnap.exists() ? 'OK(exists)' : 'OK(empty)';
+        } catch (dErr) {
+          driveProbe = `DENIED:${(dErr as { code?: string })?.code || 'unknown'}`;
+        }
+        const fieldSummary = Object.entries(cleanSite)
+          .map(([k, v]) => {
+            if (typeof v === 'string') return `${k}:s(${v.length})`;
+            if (Array.isArray(v)) return `${k}:a(${v.length})`;
+            if (v === null) return `${k}:null`;
+            return `${k}:${typeof v}`;
+          })
+          .join(',');
+        console.error('config/site permission-denied diagnostic:', {
+          uid: fbUser.uid,
+          email: fbUser.email,
+          verified: fbUser.emailVerified,
+          cachedRole: me.role,
+          srvExists,
+          srvRole,
+          driveProbe,
+          siteExists: siteSnap.exists(),
+          payloadBytes: payloadSize,
+          fieldSummary,
+          rawMsg,
+        });
         throw new Error(
-          `Firestore rechazó el guardado de configuración (rol: ${me.role}, usuario: ${me.username}, tamaño: ${Math.round(payloadSize / 1024)} KB). Si acabas de actualizar datos o imágenes, revisa que estén dentro del límite o intenta volver a iniciar sesión.`
+          `Firestore rechazó config/site (rol=${srvRole}, doc=${srvExists ? 'sí' : 'no'}, drive=${driveProbe}, existe=${siteSnap.exists() ? 'sí' : 'no'}, uid=${fbUser.uid.slice(0, 8)}, ${Math.round(payloadSize / 1024)} KB, verified=${String(fbUser.emailVerified)}).`
         );
       }
       throw new Error(rawMsg || 'No se pudo guardar la configuración.');

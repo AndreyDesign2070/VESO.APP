@@ -26,8 +26,8 @@ service cloud.firestore {
 
     function isVerifiedBootstrappedAdmin() {
       return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == 'alfredmoreira90@gmail.com';
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') == 'alfredmoreira90@gmail.com';
     }
 
     function hasUserDoc() {
@@ -36,28 +36,28 @@ service cloud.firestore {
 
     function userRole() {
       return hasUserDoc()
-        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'none')
         : 'none';
     }
 
     function isSuperAdmin() {
-      return isVerifiedBootstrappedAdmin() || (isSignedIn() && userRole() == 'superadmin');
+      return isSignedIn() && (userRole() == 'superadmin' || isVerifiedBootstrappedAdmin());
     }
 
     function isAdmin() {
-      return isSuperAdmin() || (isSignedIn() && userRole() == 'admin');
+      return isSignedIn() && (userRole() in ['superadmin', 'admin'] || isVerifiedBootstrappedAdmin());
     }
 
     function isManager() {
-      return isAdmin() || (isSignedIn() && userRole() == 'gerente');
+      return isSignedIn() && (userRole() in ['superadmin', 'admin', 'gerente'] || isVerifiedBootstrappedAdmin());
     }
 
     function isOperational() {
-      return isManager() || (isSignedIn() && userRole() == 'empleado');
+      return isSignedIn() && (userRole() in ['superadmin', 'admin', 'gerente', 'empleado'] || isVerifiedBootstrappedAdmin());
     }
 
     function isStaff() {
-      return isOperational() || (isSignedIn() && userRole() == 'colaborador');
+      return isSignedIn() && (userRole() in ['superadmin', 'admin', 'gerente', 'empleado', 'colaborador'] || isVerifiedBootstrappedAdmin());
     }
 
     function isOptStr(data, key, maxLen) {
@@ -92,41 +92,24 @@ service cloud.firestore {
 
     // ---------- Validation Blueprints ----------
     function isValidSiteConfig(data) {
-      return isReqStr(data, 'appName', 200)
-        && isReqStr(data, 'updatedAt', 80)
-        && isOptStr(data, 'tagline', 400)
-        && isOptStr(data, 'heroTitle', 400)
-        && isOptStr(data, 'heroSubtitle', 800)
-        && isOptStr(data, 'heroBannerImageUrl', 900000)
-        && isOptStr(data, 'appIconUrl', 900000)
-        && isOptStr(data, 'collaboratorAppIconUrl', 900000)
-        && isOptStr(data, 'splashImageUrl', 900000)
-        && isOptStr(data, 'scheduleDays', 400)
-        && isOptStr(data, 'scheduleHours', 400)
-        && isOptStr(data, 'scheduleNotes', 3000)
-        && isOptStr(data, 'aboutTitle', 300)
-        && isOptStr(data, 'aboutSummary', 12000)
-        && isOptStr(data, 'mission', 5000)
-        && isOptStr(data, 'vision', 5000)
-        && isOptList(data, 'values', 50)
-        && isOptStr(data, 'contactPhone', 100)
-        && isOptStr(data, 'contactWhatsapp', 100)
-        && isOptStr(data, 'contactWhatsapp2', 100)
-        && isOptStr(data, 'contactEmail', 200)
-        && isOptStr(data, 'contactAddress', 1000)
-        && isOptStr(data, 'contactInstagram', 500)
-        && isOptStr(data, 'contactMapUrl', 4000)
-        && isOptStr(data, 'paymentIntro', 4000)
-        && isOptList(data, 'paymentAccounts', 40)
-        && isOptList(data, 'banks', 80)
-        && isOptStr(data, 'policyTitle', 400)
-        && isOptStr(data, 'policyText', 15000)
-        && isOptStr(data, 'dataHandlingTitle', 400)
-        && isOptStr(data, 'dataHandlingText', 15000)
-        && isOptNum(data, 'vipMonthlyPrice')
-        && isOptList(data, 'vipTiers', 20)
-        && isOptList(data, 'vipBenefitsSummary', 50)
-        && isOptStr(data, 'giftCardImageUrl', 900000);
+      return data.keys().size() <= 50
+        && data.get('appName', '') is string
+        && data.get('appName', '').size() > 0
+        && data.get('appName', '').size() <= 200
+        && data.get('updatedAt', '') is string
+        && data.get('updatedAt', '').size() > 0
+        && data.get('updatedAt', '').size() <= 80
+        && (data.get('vipMonthlyPrice', null) == null || data.get('vipMonthlyPrice', null) is number)
+        && (data.get('values', null) == null || (data.get('values', null) is list && data.get('values', null).size() <= 50))
+        && (data.get('paymentAccounts', null) == null || (data.get('paymentAccounts', null) is list && data.get('paymentAccounts', null).size() <= 40))
+        && (data.get('banks', null) == null || (data.get('banks', null) is list && data.get('banks', null).size() <= 80))
+        && (data.get('vipTiers', null) == null || (data.get('vipTiers', null) is list && data.get('vipTiers', null).size() <= 20))
+        && (data.get('vipBenefitsSummary', null) == null || (data.get('vipBenefitsSummary', null) is list && data.get('vipBenefitsSummary', null).size() <= 50))
+        && (data.get('heroBannerImageUrl', null) == null || (data.get('heroBannerImageUrl', null) is string && data.get('heroBannerImageUrl', null).size() <= 900000))
+        && (data.get('appIconUrl', null) == null || (data.get('appIconUrl', null) is string && data.get('appIconUrl', null).size() <= 900000))
+        && (data.get('collaboratorAppIconUrl', null) == null || (data.get('collaboratorAppIconUrl', null) is string && data.get('collaboratorAppIconUrl', null).size() <= 900000))
+        && (data.get('splashImageUrl', null) == null || (data.get('splashImageUrl', null) is string && data.get('splashImageUrl', null).size() <= 900000))
+        && (data.get('giftCardImageUrl', null) == null || (data.get('giftCardImageUrl', null) is string && data.get('giftCardImageUrl', null).size() <= 900000));
     }
 
     function isValidDriveConfig(data) {
