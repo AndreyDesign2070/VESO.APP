@@ -28,7 +28,7 @@ import {
   SYNTHETIC_EMAIL_DOMAIN,
   OperationType,
   handleFirestoreError,
-  createAuthAccountWithoutSignOut,
+  createAuthAccountWithRollback,
 } from './firebase';
 import {
   VESO_APP_VERSION,
@@ -84,6 +84,8 @@ function nowIso(): string {
 function usernameToSyntheticEmail(username: string): string {
   const clean = username
     .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9._-]/g, '');
   return `${clean || 'usuario'}@${SYNTHETIC_EMAIL_DOMAIN}`;
@@ -1224,6 +1226,37 @@ export async function handleVesoApiRequest<T>(
     return { data } as T;
   }
 
+  if (pathname === '/api/users/cleanup-non-superadmin' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || me.role !== 'superadmin') {
+      throw new Error('Solo el SuperAdmin puede limpiar la lista de usuarios.');
+    }
+    const snap = await getDocs(query(collection(firestoreDb, 'users'), limit(500)));
+    let deletedCount = 0;
+    let keptCount = 0;
+    for (const d of snap.docs) {
+      const u = d.data() as PublicUser;
+      const isProtected =
+        u.role === 'superadmin' ||
+        d.id === 'usr_superadmin_andrey' ||
+        (u.username || '').trim().toUpperCase() === 'ANDREY';
+      if (isProtected) {
+        keptCount += 1;
+        continue;
+      }
+      await deleteDoc(doc(firestoreDb, 'users', d.id));
+      deletedCount += 1;
+    }
+    await logAudit(
+      me,
+      'limpieza_usuarios',
+      'user',
+      'all',
+      `Limpieza ejecutada: ${deletedCount} usuario(s) eliminados de Firestore; ${keptCount} cuenta(s) SuperAdmin conservada(s).`
+    );
+    return { ok: true, deletedCount, keptCount } as T;
+  }
+
   if (pathname === '/api/users' && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
@@ -1245,45 +1278,77 @@ export async function handleVesoApiRequest<T>(
     const synthEmail = String(body.email || '').trim().includes('@')
       ? String(body.email).trim().toLowerCase()
       : usernameToSyntheticEmail(username);
-    let authAccount: { uid: string; email: string };
+    const normalizedInputUser = username.toLowerCase();
+
+    // Comprobar si ya existe en Firestore antes de tocar Firebase Auth
+    const existingUsersSnap = await getDocs(query(collection(firestoreDb, 'users'), limit(500)));
+    const matchingFirestoreDoc = existingUsersSnap.docs.find((d) => {
+      const u = d.data() as PublicUser;
+      const uName = (u.username || '').trim().toLowerCase();
+      const uEmail = (u.email || '').trim().toLowerCase();
+      return uName === normalizedInputUser || uEmail === synthEmail;
+    });
+    if (matchingFirestoreDoc) {
+      const match = matchingFirestoreDoc.data() as PublicUser;
+      if (match.role === 'superadmin' || matchingFirestoreDoc.id === 'usr_superadmin_andrey') {
+        throw new Error(`El usuario @${username} ya pertenece a la cuenta principal de SuperAdmin.`);
+      }
+      if (match.deletedAt) {
+        throw new Error(
+          `El usuario @${match.username} ya existe en "Inactivos" dentro de la app. Restáuralo o elimínalo definitivamente antes de volver a crearlo.`
+        );
+      }
+      throw new Error(`El usuario @${match.username} ya está registrado en la lista de usuarios activos.`);
+    }
+
+    const now = nowIso();
+    let newUser!: PublicUser;
     try {
-      authAccount = await createAuthAccountWithoutSignOut(synthEmail, password);
+      newUser = await createAuthAccountWithRollback(synthEmail, password, async (authAccount) => {
+        const id = authAccount.uid;
+        const createdProfile: PublicUser = stripUndefined({
+          id,
+          username,
+          fullName: String(body.fullName || username).trim(),
+          email: authAccount.email || synthEmail,
+          phone: String(body.phone || '').trim(),
+          role: requestedRole,
+          isActive: true,
+          deletedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          avatarUrl: '/pwa-192x192.png',
+          driveFolderId: null,
+          collaboratorId: body.collaboratorId ? String(body.collaboratorId) : null,
+          points: Number(body.points || 0),
+          isVip: Boolean(body.isVip),
+          vipSince: body.isVip ? now : null,
+          vipExpiresAt: null,
+          isMinor: Boolean(body.isMinor),
+          guardianName: body.guardianName || null,
+          guardianConsent: Boolean(body.guardianConsent),
+          acceptedPolicies: true,
+          acceptedDataHandling: true,
+          diseases: Array.isArray(body.diseases) ? body.diseases : [],
+          formResponses: body.formResponses || {},
+          nationalId: String(body.nationalId || '').trim(),
+          mustChangePassword: Boolean(body.mustChangePassword),
+        });
+        await setDoc(doc(firestoreDb, 'users', id), createdProfile);
+        return createdProfile;
+      });
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        throw new Error(
+          `El acceso "${synthEmail}" sigue guardado en Firebase Console → Authentication → Users (aunque no aparezca en Firestore → users). Bórralo ahí o usa otro nombre de usuario.`
+        );
+      }
       throw new Error(mapFirebaseAuthError(err));
     }
-    const id = authAccount.uid;
-    const now = nowIso();
-    const newUser: PublicUser = stripUndefined({
-      id,
-      username,
-      fullName: String(body.fullName || username).trim(),
-      email: authAccount.email || synthEmail,
-      phone: String(body.phone || '').trim(),
-      role: requestedRole,
-      isActive: true,
-      deletedAt: null,
-      createdAt: now,
-      updatedAt: now,
-      avatarUrl: '/pwa-192x192.png',
-      driveFolderId: null,
-      collaboratorId: body.collaboratorId ? String(body.collaboratorId) : null,
-      points: Number(body.points || 0),
-      isVip: Boolean(body.isVip),
-      vipSince: body.isVip ? now : null,
-      vipExpiresAt: null,
-      isMinor: Boolean(body.isMinor),
-      guardianName: body.guardianName || null,
-      guardianConsent: Boolean(body.guardianConsent),
-      acceptedPolicies: true,
-      acceptedDataHandling: true,
-      diseases: Array.isArray(body.diseases) ? body.diseases : [],
-      formResponses: body.formResponses || {},
-      nationalId: String(body.nationalId || '').trim(),
-      mustChangePassword: Boolean(body.mustChangePassword),
-    });
-    await setDoc(doc(firestoreDb, 'users', id), newUser);
+
     void syncPatientRowToDrive(newUser);
-    await logAudit(me, 'usuario_creado', 'user', id, `Usuario creado: ${newUser.fullName}`);
+    await logAudit(me, 'usuario_creado', 'user', newUser.id, `Usuario creado: ${newUser.fullName}`);
     return { user: newUser } as T;
   }
 
@@ -1323,17 +1388,19 @@ export async function handleVesoApiRequest<T>(
     const now = nowIso();
     if (id.startsWith('usr_')) {
       try {
-        const authAccount = await createAuthAccountWithoutSignOut(targetEmail, provisionalPassword);
-        const migrated: PublicUser = stripUndefined({
-          ...target,
-          id: authAccount.uid,
-          email: authAccount.email || targetEmail,
-          mustChangePassword: true,
-          isActive: true,
-          deletedAt: null,
-          updatedAt: now,
+        const migrated = await createAuthAccountWithRollback(targetEmail, provisionalPassword, async (authAccount) => {
+          const nextProfile: PublicUser = stripUndefined({
+            ...target,
+            id: authAccount.uid,
+            email: authAccount.email || targetEmail,
+            mustChangePassword: true,
+            isActive: true,
+            deletedAt: null,
+            updatedAt: now,
+          });
+          await setDoc(doc(firestoreDb, 'users', authAccount.uid), nextProfile);
+          return nextProfile;
         });
-        await setDoc(doc(firestoreDb, 'users', authAccount.uid), migrated);
         if (isAdminRole(me.role)) {
           await deleteDoc(oldRef).catch(() =>
             updateDoc(oldRef, { deletedAt: now, isActive: false, updatedAt: now })
@@ -1345,7 +1412,7 @@ export async function handleVesoApiRequest<T>(
           me,
           'password_reset',
           'user',
-          authAccount.uid,
+          migrated.id,
           `Contraseña temporal generada para @${target.username} (cambio obligatorio al iniciar sesión)`
         );
         return { provisionalPassword, user: migrated, migrated: true } as T;
@@ -1425,16 +1492,18 @@ export async function handleVesoApiRequest<T>(
           ? existing.email.toLowerCase()
           : usernameToSyntheticEmail(existing.username);
       try {
-        const authAccount = await createAuthAccountWithoutSignOut(targetEmail, newPassword);
-        const migrated: PublicUser = stripUndefined({
-          ...existing,
-          ...updates,
-          id: authAccount.uid,
-          email: authAccount.email || targetEmail,
-          mustChangePassword: false,
-          updatedAt: nowIso(),
+        const migrated = await createAuthAccountWithRollback(targetEmail, newPassword, async (authAccount) => {
+          const nextProfile: PublicUser = stripUndefined({
+            ...existing,
+            ...updates,
+            id: authAccount.uid,
+            email: authAccount.email || targetEmail,
+            mustChangePassword: false,
+            updatedAt: nowIso(),
+          });
+          await setDoc(doc(firestoreDb, 'users', authAccount.uid), nextProfile);
+          return nextProfile;
         });
-        await setDoc(doc(firestoreDb, 'users', authAccount.uid), migrated);
         if (isAdminRole(me.role)) {
           await deleteDoc(targetRef).catch(() =>
             updateDoc(targetRef, { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() })
@@ -1466,6 +1535,24 @@ export async function handleVesoApiRequest<T>(
         ? 'Datos guardados. Para cambiar la contraseña de un usuario ya activo en Firebase Auth, usa Firebase Console → Authentication.'
         : undefined;
     return { user, passwordWarning } as T;
+  }
+
+  if (pathname.startsWith('/api/users/') && pathname.endsWith('/purge') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Permiso denegado.');
+    const id = pathname.split('/')[3];
+    if (id === 'usr_superadmin_andrey') throw new Error('El SuperAdmin principal está protegido.');
+    const targetRef = doc(firestoreDb, 'users', id);
+    const targetSnap = await getDoc(targetRef);
+    if (targetSnap.exists()) {
+      const target = targetSnap.data() as PublicUser;
+      if (target.role === 'superadmin' || (target.username || '').trim().toUpperCase() === 'ANDREY') {
+        throw new Error('La cuenta de SuperAdmin está protegida.');
+      }
+      await deleteDoc(targetRef);
+      await logAudit(me, 'usuario_purgado', 'user', id, `Registro eliminado definitivamente de Firestore: @${target.username}`);
+    }
+    return { ok: true } as T;
   }
 
   if (pathname.startsWith('/api/users/') && method === 'DELETE') {

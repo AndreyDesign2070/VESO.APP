@@ -4,6 +4,7 @@ import {
   inMemoryPersistence,
   setPersistence,
   createUserWithEmailAndPassword,
+  deleteUser,
   signOut,
   type Auth,
 } from 'firebase/auth';
@@ -37,18 +38,35 @@ async function getSecondaryAuth(): Promise<Auth> {
 /**
  * Crea una cuenta real en Firebase Auth usando una instancia secundaria en memoria
  * para NO cerrar ni alterar la sesión actual del administrador/gerente.
+ * Si `onCreated` falla (p. ej. al guardar en Firestore), borra la cuenta recién creada
+ * en Firebase Auth para no dejar usuarios huérfanos que bloqueen el nombre de usuario.
  */
+export async function createAuthAccountWithRollback<T>(
+  email: string,
+  password: string,
+  onCreated: (account: { uid: string; email: string }) => Promise<T>
+): Promise<T> {
+  const secAuth = await getSecondaryAuth();
+  let createdUser: import('firebase/auth').User | null = null;
+  try {
+    const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+    createdUser = cred.user;
+    return await onCreated({ uid: cred.user.uid, email: cred.user.email || email });
+  } catch (err) {
+    if (createdUser) {
+      await deleteUser(createdUser).catch(() => undefined);
+    }
+    throw err;
+  } finally {
+    await signOut(secAuth).catch(() => undefined);
+  }
+}
+
 export async function createAuthAccountWithoutSignOut(
   email: string,
   password: string
 ): Promise<{ uid: string; email: string }> {
-  const secAuth = await getSecondaryAuth();
-  try {
-    const cred = await createUserWithEmailAndPassword(secAuth, email, password);
-    return { uid: cred.user.uid, email: cred.user.email || email };
-  } finally {
-    await signOut(secAuth).catch(() => undefined);
-  }
+  return createAuthAccountWithRollback(email, password, async (acc) => acc);
 }
 
 export enum OperationType {

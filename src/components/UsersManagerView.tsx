@@ -77,9 +77,11 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [editDiseases, setEditDiseases] = useState('');
 
   const [editError, setEditError] = useState<string | null>(null);
+  const [showCleanupConfirm, setShowCleanupConfirm] = useState(false);
   // Modal de clave provisional generada una sola vez
   const [resetResult, setResetResult] = useState<{ username: string; fullName: string; provisionalPassword: string } | null>(null);
   const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
+  const isSuperAdmin = currentUser.role === 'superadmin';
 
   const filtered = useMemo(() => {
     return users.filter((u) => {
@@ -255,6 +257,45 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     }
   };
 
+  const handlePurgeUser = async (u: PublicUser) => {
+    if (isSuperAdminAccount(u) || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/users/${u.id}/purge`, { method: 'POST' });
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: `Registro de @${u.username} eliminado definitivamente de la base de datos.` });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo eliminar el registro.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCleanupNonSuperAdmin = async () => {
+    if (!isSuperAdmin || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ deletedCount: number; keptCount: number }>('/api/users/cleanup-non-superadmin', {
+        method: 'POST',
+      });
+      setShowCleanupConfirm(false);
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({
+        ok: true,
+        text: `Limpieza completa: se eliminaron ${res.deletedCount} registro(s) y solo quedó tu cuenta de SuperAdmin. Si algún usuario viejo sigue saliendo como "ya registrado", bórralo también en Firebase Console → Authentication → Users.`,
+      });
+    } catch (err) {
+      setShowCleanupConfirm(false);
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo limpiar la lista.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleResetPassword = async (u: PublicUser) => {
     if (isSuperAdminAccount(u)) {
       const msg = 'Esta cuenta de SuperAdmin no se puede eliminar ni restablecer.';
@@ -310,6 +351,16 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             <Download className="h-4 w-4 text-[#e290a5]" />
             Exportar CSV
           </button>
+          {isSuperAdmin && users.some((u) => !isSuperAdminAccount(u)) && (
+            <button
+              type="button"
+              onClick={() => setShowCleanupConfirm(true)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#e290a5] bg-[#fff0f3] px-3.5 text-xs font-bold text-[#412a56] hover:bg-[#ffb5c0]/40 cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4 text-[#412a56]" />
+              Limpiar usuarios
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowCreate((p) => !p)}
@@ -557,14 +608,24 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                         )}
                       </>
                     ) : canManageAdmins ? (
-                      <button
-                        type="button"
-                        onClick={() => handleRestore(u)}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#412a56] px-2.5 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
-                        Restaurar
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRestore(u)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#412a56] px-2.5 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                          Restaurar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePurgeUser(u)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer"
+                          title="Eliminar definitivamente"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -688,14 +749,24 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           )}
                         </>
                       ) : canManageAdmins ? (
-                        <button
-                          type="button"
-                          onClick={() => handleRestore(u)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
-                          Restaurar
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleRestore(u)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                            Restaurar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePurgeUser(u)}
+                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] px-2.5 text-xs font-semibold text-[#412a56] cursor-pointer"
+                            title="Eliminar definitivamente de la base de datos"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       ) : null}
                     </div>
                   </td>
@@ -870,6 +941,43 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             >
               Entendido
             </button>
+          </div>
+        </div>
+      )}
+      {/* Modal de confirmación de limpieza total (solo SuperAdmin) */}
+      {showCleanupConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/70 p-4" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-[#ffb5c0]">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">¿Dejar solo SuperAdmin?</h3>
+                <p className="text-xs text-[#1d1822]/70">Limpieza definitiva de registros</p>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-[#1d1822]/80">
+              Se eliminarán de la lista todos los demás usuarios (activos e inactivos) y se conservará únicamente tu cuenta de <strong>SuperAdmin</strong>. Esta acción no borra tu configuración ni tus servicios.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowCleanupConfirm(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCleanupNonSuperAdmin}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#412a56] text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Limpiando…' : 'Sí, limpiar'}
+              </button>
+            </div>
           </div>
         </div>
       )}
