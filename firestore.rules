@@ -97,36 +97,36 @@ service cloud.firestore {
         && isOptStr(data, 'tagline', 160)
         && isOptStr(data, 'heroTitle', 200)
         && isOptStr(data, 'heroSubtitle', 400)
-        && isOptStr(data, 'heroBannerImageUrl', 2000)
-        && isOptStr(data, 'appIconUrl', 2000)
-        && isOptStr(data, 'collaboratorAppIconUrl', 2000)
-        && isOptStr(data, 'splashImageUrl', 2000)
+        && isOptStr(data, 'heroBannerImageUrl', 480000)
+        && isOptStr(data, 'appIconUrl', 480000)
+        && isOptStr(data, 'collaboratorAppIconUrl', 480000)
+        && isOptStr(data, 'splashImageUrl', 480000)
         && isOptStr(data, 'scheduleDays', 200)
         && isOptStr(data, 'scheduleHours', 200)
-        && isOptStr(data, 'scheduleNotes', 600)
+        && isOptStr(data, 'scheduleNotes', 1500)
         && isOptStr(data, 'aboutTitle', 160)
-        && isOptStr(data, 'aboutSummary', 3000)
-        && isOptStr(data, 'mission', 1500)
-        && isOptStr(data, 'vision', 1500)
+        && isOptStr(data, 'aboutSummary', 6000)
+        && isOptStr(data, 'mission', 2500)
+        && isOptStr(data, 'vision', 2500)
         && isOptStrList(data, 'values', 20)
         && isOptStr(data, 'contactPhone', 60)
         && isOptStr(data, 'contactWhatsapp', 60)
         && isOptStr(data, 'contactWhatsapp2', 60)
         && isOptStr(data, 'contactEmail', 160)
-        && isOptStr(data, 'contactAddress', 400)
-        && isOptStr(data, 'contactInstagram', 200)
-        && isOptStr(data, 'contactMapUrl', 1000)
-        && isOptStr(data, 'paymentIntro', 1000)
+        && isOptStr(data, 'contactAddress', 500)
+        && isOptStr(data, 'contactInstagram', 300)
+        && isOptStr(data, 'contactMapUrl', 2000)
+        && isOptStr(data, 'paymentIntro', 2000)
         && isOptList(data, 'paymentAccounts', 20)
         && isOptStrList(data, 'banks', 40)
         && isOptStr(data, 'policyTitle', 200)
-        && isOptStr(data, 'policyText', 4000)
+        && isOptStr(data, 'policyText', 8000)
         && isOptStr(data, 'dataHandlingTitle', 200)
-        && isOptStr(data, 'dataHandlingText', 4000)
+        && isOptStr(data, 'dataHandlingText', 8000)
         && isOptNum(data, 'vipMonthlyPrice')
         && isOptList(data, 'vipTiers', 10)
         && isOptStrList(data, 'vipBenefitsSummary', 30)
-        && isOptStr(data, 'giftCardImageUrl', 2000);
+        && isOptStr(data, 'giftCardImageUrl', 480000);
     }
 
     function isValidDriveConfig(data) {
@@ -160,7 +160,7 @@ service cloud.firestore {
         && isOptStr(data, 'email', 180)
         && isOptStr(data, 'phone', 60)
         && isOptStr(data, 'deletedAt', 60)
-        && isOptStr(data, 'avatarUrl', 2000)
+        && isOptStr(data, 'avatarUrl', 480000)
         && isOptStr(data, 'driveFolderId', 200)
         && isOptStr(data, 'collaboratorId', 128)
         && isOptNum(data, 'points')
@@ -187,7 +187,7 @@ service cloud.firestore {
         && isOptStr(data, 'doctorName', 160)
         && isOptStr(data, 'doctorTitle', 160)
         && isOptStr(data, 'doctorWhatsapp', 60)
-        && isOptStr(data, 'cardImageUrl', 2000)
+        && isOptStr(data, 'cardImageUrl', 480000)
         && isOptStr(data, 'scheduleHint', 300)
         && isOptStr(data, 'deletedAt', 60);
     }
@@ -231,7 +231,7 @@ service cloud.firestore {
         && (data.isActive is bool)
         && isOptStr(data, 'ownerName', 160)
         && isOptStr(data, 'category', 120)
-        && isOptStr(data, 'logoUrl', 2000)
+        && isOptStr(data, 'logoUrl', 480000)
         && isOptStr(data, 'description', 2000)
         && isOptStrList(data, 'vipBenefits', 30)
         && isOptNum(data, 'defaultPoints')
@@ -255,7 +255,7 @@ service cloud.firestore {
         && isOptStr(data, 'description', 2500)
         && isOptStr(data, 'time', 40)
         && isOptStr(data, 'location', 240)
-        && isOptStr(data, 'imageUrl', 2000)
+        && isOptStr(data, 'imageUrl', 480000)
         && isOptNum(data, 'capacity')
         && isOptNum(data, 'registeredCount')
         && isOptStr(data, 'deletedAt', 60);
@@ -284,7 +284,7 @@ service cloud.firestore {
         && isReqStr(data, 'createdAt', 60)
         && isReqStr(data, 'updatedAt', 60)
         && isOptStr(data, 'issuedByName', 160)
-        && isOptStr(data, 'imageUrl', 2000)
+        && isOptStr(data, 'imageUrl', 480000)
         && isOptStr(data, 'note', 600)
         && isOptStr(data, 'expiresAt', 60)
         && isOptList(data, 'transactions', 100)
@@ -325,11 +325,39 @@ service cloud.firestore {
         && (data.status in ['pendiente', 'confirmada', 'completada', 'cancelada'])
         && isReqStr(data, 'createdAt', 60)
         && isReqStr(data, 'updatedAt', 60)
+        && isOptStr(data, 'patientUsername', 80)
+        && isOptStr(data, 'patientNationalId', 40)
+        && isOptStr(data, 'patientPhone', 60)
+        && isOptStr(data, 'scheduledDate', 20)
+        && isOptStr(data, 'scheduledTime', 20)
+        && isOptStrList(data, 'specialtyIds', 30)
+        && isOptStrList(data, 'specialtyNames', 30)
+        && isOptStr(data, 'giftCardId', 128)
         && isOptStr(data, 'giftCardCode', 40)
         && isOptNum(data, 'giftCardDiscountUsd')
+        && isOptNum(data, 'giftCardUsedUsd')
+        && isOptNum(data, 'giftCardPointsUsed')
+        && isOptBool(data, 'giftCardDeducted')
+        && isOptNum(data, 'extraDueUsd')
         && isOptNum(data, 'pointsEarned')
+        && isOptBool(data, 'pointsAwardedDone')
+        && isOptStr(data, 'source', 30)
         && isOptStr(data, 'paymentNote', 600)
+        && isOptStr(data, 'createdByUserId', 128)
+        && isOptStr(data, 'createdByName', 160)
         && isOptStr(data, 'deletedAt', 60);
+    }
+
+    function isValidBookingSlot(data) {
+      return data.keys().hasAll(['id', 'date', 'time', 'active', 'status', 'bookingId', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'date', 'time', 'active', 'status', 'bookingId', 'updatedAt'])
+        && isValidId(data.id)
+        && isReqStr(data, 'date', 20)
+        && isReqStr(data, 'time', 20)
+        && (data.active is bool)
+        && (data.status in ['pendiente', 'confirmada', 'completada', 'cancelada'])
+        && isReqStr(data, 'bookingId', 128)
+        && isReqStr(data, 'updatedAt', 60);
     }
 
     function isValidStaffAgenda(data) {
@@ -402,7 +430,7 @@ service cloud.firestore {
         && isOptStr(data, 'patientName', 160)
         && isOptStr(data, 'notes', 2000)
         && isOptStr(data, 'photoMediaId', 128)
-        && isOptStr(data, 'photoUrl', 2000)
+        && isOptStr(data, 'photoUrl', 480000)
         && isOptStr(data, 'recordedDate', 40)
         && isOptStr(data, 'recordedTime', 20)
         && isOptStr(data, 'recordedByName', 160)
@@ -674,8 +702,10 @@ service cloud.firestore {
         && isSignedIn()
         && isValidBooking(incoming())
         && incoming().id == bookingId
-        && (incoming().patientUserId == request.auth.uid || isOperational())
-        && incoming().status == 'pendiente';
+        && (
+          (incoming().patientUserId == request.auth.uid && incoming().status == 'pendiente')
+          || (isOperational() && incoming().status in ['pendiente', 'confirmada', 'completada'])
+        );
       allow update: if isValidId(bookingId)
         && isSignedIn()
         && isValidBooking(incoming())
@@ -692,6 +722,32 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /bookingSlots/{slotId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(slotId)
+        && isSignedIn()
+        && isValidBookingSlot(incoming())
+        && incoming().id == slotId
+        && (
+          isOperational()
+          || (
+            incoming().active == true
+            && incoming().status == 'pendiente'
+            && (resource == null || resource.data.active == false)
+            && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.patientUserId == request.auth.uid
+          )
+          || (
+            resource != null
+            && incoming().active == false
+            && incoming().status == 'cancelada'
+            && exists(/databases/$(database)/documents/bookings/$(existing().bookingId))
+            && get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.patientUserId == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(slotId) && isAdmin();
     }
 
     match /staffAgenda/{entryId} {
@@ -747,7 +803,7 @@ service cloud.firestore {
           || (
             incoming().recipientUserIds.size() == 0
             && incoming().recipientRoles.size() > 0
-            && incoming().recipientRoles.hasOnly(['superadmin', 'admin', 'gerente'])
+            && incoming().recipientRoles.hasOnly(['superadmin', 'admin', 'gerente', 'empleado'])
           )
         );
       allow update: if isValidId(notifId)

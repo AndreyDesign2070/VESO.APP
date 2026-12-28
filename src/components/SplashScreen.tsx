@@ -2,17 +2,36 @@ import React, { useEffect, useRef, useState } from 'react';
 
 interface SplashScreenProps {
   imageUrl: string;
-  tagline: string;
+  tagline?: string;
   onFinish: () => void;
 }
 
 const DURATION_MS = 5000;
+export const DEFAULT_SPLASH_IMAGE_URL = '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg';
 
-export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, tagline, onFinish }) => {
+const SPINNER_SPOKES: Array<{ angle: number; color: string }> = [
+  { angle: 0, color: '#412a56' },
+  { angle: 30, color: '#582f62' },
+  { angle: 60, color: '#783c76' },
+  { angle: 90, color: '#a8518c' },
+  { angle: 120, color: '#ce6c9f' },
+  { angle: 150, color: '#ea8ab1' },
+  { angle: 180, color: '#f195bb' },
+  { angle: 210, color: '#dc81a7' },
+  { angle: 240, color: '#b96792' },
+  { angle: 270, color: '#8f4775' },
+  { angle: 300, color: '#683465' },
+  { angle: 330, color: '#4c2a59' },
+];
+
+export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, onFinish }) => {
   const [ratio, setRatio] = useState(0);
   const onFinishRef = useRef(onFinish);
   const finishedRef = useRef(false);
   const maxRatioRef = useRef(0);
+
+  const resolvedImageUrl =
+    !imageUrl || imageUrl === '/splash-veso.jpg' ? DEFAULT_SPLASH_IMAGE_URL : imageUrl;
 
   useEffect(() => {
     onFinishRef.current = onFinish;
@@ -45,58 +64,80 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, tagline, o
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const percent = Math.round(ratio * 100);
+  const widthPct = `${(ratio * 100).toFixed(2)}%`;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#412a56] px-4 py-6 sm:p-8 veso-mesh-bg"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-white"
       role="status"
       aria-live="polite"
       aria-label="Cargando VESO Integral"
     >
-      {/* Capas ambientales parallax */}
+      {/* Brillo ambiental muy sutil en los bordes externos para pantallas anchas */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -left-16 top-12 h-64 w-64 rounded-full bg-[#ffb5c0]/25 blur-3xl veso-parallax-orb"
+        className="pointer-events-none absolute -left-24 top-0 hidden h-80 w-80 rounded-full bg-[#ffb5c0]/20 blur-3xl sm:block"
       />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -right-12 bottom-24 h-72 w-72 rounded-full bg-[#e290a5]/25 blur-3xl veso-parallax-orb-slow"
+        className="pointer-events-none absolute -right-24 bottom-0 hidden h-80 w-80 rounded-full bg-[#412a56]/10 blur-3xl sm:block"
       />
-      {/* Fondo ambiental difuminado */}
-      <img
-        src={imageUrl || '/splash-veso.jpg'}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-30 blur-2xl"
-        referrerPolicy="no-referrer"
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#412a56]/40 via-[#412a56]/15 to-[#412a56]/88" />
 
-      {/* Presentación unificada: imagen principal y barra de carga integradas en un mismo marco */}
-      <div className="relative z-10 flex w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-[#ffb5c0]/40 bg-[#412a56]/75 shadow-[0_26px_60px_-14px_rgba(29,24,34,0.62)] backdrop-blur-md">
-        <div className="relative w-full overflow-hidden bg-[#412a56]">
+      {/* Composición integrada: imagen principal + cargando unificados en un lienzo blanco puro */}
+      <div className="relative z-10 flex h-dvh w-full max-w-[440px] flex-col items-center justify-center bg-white">
+        <div className="relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden bg-white">
           <img
-            src={imageUrl || '/splash-veso.jpg'}
-            alt="VESO Dermatología Integral"
-            className="block max-h-[62dvh] w-full object-contain object-center sm:max-h-[64dvh]"
+            src={resolvedImageUrl}
+            alt="VESO Dermatología Integral — Tu piel en las mejores manos"
+            className="max-h-full w-full object-contain object-bottom"
             referrerPolicy="no-referrer"
           />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#412a56] via-[#412a56]/65 to-transparent" />
+          {/* Transición blanca inferior casi imperceptible para unir la imagen con el bloque de carga */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-gradient-to-t from-white to-transparent"
+          />
         </div>
 
-        <div className="bg-gradient-to-b from-[#412a56] to-[#332046] px-5 pb-5 pt-2">
-          <p className="text-center font-veso-script text-xl leading-snug text-white">
-            {tagline || 'Tu piel en las mejores manos'}
+        {/* Bloque de carga idéntico al diseño solicitado: spinner radial morado-rosa, "Cargando..." cursiva y barra cápsula morada */}
+        <div className="relative z-10 flex w-full shrink-0 flex-col items-center bg-white px-5 pb-6 pt-3 sm:pb-7">
+          <svg
+            viewBox="0 0 64 64"
+            className="h-12 w-12 animate-[spin_1.2s_linear_infinite] sm:h-14 sm:w-14"
+            aria-hidden="true"
+          >
+            {SPINNER_SPOKES.map((spoke) => (
+              <rect
+                key={spoke.angle}
+                x="29.4"
+                y="4"
+                width="5.2"
+                height="13"
+                rx="2.6"
+                ry="2.6"
+                fill={spoke.color}
+                transform={`rotate(${spoke.angle} 32 32)`}
+              />
+            ))}
+          </svg>
+
+          <p className="mt-1.5 text-center text-[23px] font-semibold italic leading-tight tracking-tight text-[#412a56] sm:text-2xl">
+            Cargando...
           </p>
-          <div className="mt-3 flex items-center justify-between text-xs font-semibold tracking-wide text-[#ffb5c0] tabular-nums">
-            <span>Cargando…</span>
-            <span>{percent}%</span>
-          </div>
-          <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-white/20 ring-1 ring-inset ring-white/10">
+
+          <div
+            className="mt-2.5 h-3.5 w-full overflow-hidden rounded-full border border-[#dfd5e6] bg-white sm:h-4"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(ratio * 100)}
+          >
             <div
-              className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#ffb5c0] via-[#ffd0d8] to-[#e290a5] will-change-transform"
-              style={{ transform: `scaleX(${ratio})` }}
+              className="h-full rounded-full bg-[#412a56] will-change-[width]"
+              style={{
+                width: widthPct,
+                minWidth: ratio > 0 ? '14px' : '0px',
+              }}
             />
           </div>
         </div>

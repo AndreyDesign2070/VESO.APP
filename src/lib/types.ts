@@ -235,10 +235,27 @@ export interface GiftCardRequest {
   paymentNote?: string;
 }
 
+export interface OccupiedSlot {
+  id: string;
+  date: string;
+  time: string;
+  active: boolean;
+  status: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
+  bookingId: string;
+  updatedAt: string;
+}
+
 export interface BookingRecord {
   id: string;
   patientUserId: string;
   patientName: string;
+  patientUsername?: string;
+  patientNationalId?: string;
+  patientPhone?: string;
+  scheduledDate?: string;
+  scheduledTime?: string;
+  specialtyIds?: string[];
+  specialtyNames?: string[];
   items: Array<{
     id: string;
     kind: 'service' | 'combo';
@@ -248,15 +265,27 @@ export interface BookingRecord {
     doctor: string;
     day: string;
     hour: string;
+    specialtyId?: string;
+    specialtyName?: string;
   }>;
   totalUsd: number;
+  giftCardId?: string | null;
   giftCardCode: string | null;
   giftCardDiscountUsd: number;
+  giftCardUsedUsd?: number;
+  giftCardPointsUsed?: number;
+  giftCardDeducted?: boolean;
+  extraDueUsd?: number;
   finalUsd: number;
   pointsEarned: number;
+  pointsAwardedDone?: boolean;
   status: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
+  source?: 'paciente' | 'walkin' | 'agendado_staff';
   paymentNote: string;
+  createdByUserId?: string;
+  createdByName?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface StaffAgendaEntry {

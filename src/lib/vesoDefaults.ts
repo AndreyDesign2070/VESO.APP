@@ -17,7 +17,7 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
     heroBannerImageUrl: '',
     appIconUrl: '/pwa-192x192.png',
     collaboratorAppIconUrl: '',
-    splashImageUrl: '/splash-veso.jpg',
+    splashImageUrl: '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg',
     scheduleDays: '',
     scheduleHours: '',
     scheduleNotes: 'Para consultar horarios o programar una cita, comunícate por teléfono o WhatsApp.',

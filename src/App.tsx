@@ -8,7 +8,6 @@ import {
   Calendar,
   CreditCard,
   Bell,
-  ShoppingBag,
   BarChart3,
   HeartPulse,
   CheckSquare,
@@ -55,7 +54,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AboutContactView, EventsView, PaymentsInfoView } from './components/InfoPagesView';
 import type {
   BookingRecord,
-  CartItem,
   CollaboratorPartner,
   GiftCardRecord,
   GoalChecklistItem,
@@ -70,7 +68,7 @@ import type {
 
 // Carga diferida y código dividido por pantalla (reglas 27 y 29)
 const CollaboratorScannerPage = lazy(() => import('./components/CollaboratorScannerPage'));
-const BookingView = lazy(() => import('./components/BookingView'));
+const ReservationsUnifiedView = lazy(() => import('./components/ReservationsUnifiedView'));
 const MembershipVipView = lazy(() => import('./components/MembershipVipView'));
 const TreatmentTrackingView = lazy(() => import('./components/TreatmentTrackingView'));
 const NotificationsView = lazy(() => import('./components/NotificationsView'));
@@ -78,7 +76,6 @@ const TeamGoalsAgendaView = lazy(() => import('./components/TeamGoalsAgendaView'
 const StatsAdminView = lazy(() => import('./components/StatsAdminView'));
 const SettingsGearView = lazy(() => import('./components/SettingsGearView'));
 const UsersManagerView = lazy(() => import('./components/UsersManagerView'));
-const PatientAgendaView = lazy(() => import('./components/PatientAgendaView'));
 const CollaboratorsView = lazy(() => import('./components/CollaboratorsView'));
 
 type TabId =
@@ -87,6 +84,7 @@ type TabId =
   | 'eventos'
   | 'membresias'
   | 'notificaciones'
+  | 'reservaciones_citas'
   | 'agenda_pacientes'
   | 'reservas'
   | 'colaboradores'
@@ -142,7 +140,6 @@ export default function App() {
   // Datos autenticados
   const [modalSpecialty, setModalSpecialty] = useState<SpecialtyItem | null>(null);
   const [selectedPartner, setSelectedPartner] = useState<CollaboratorPartner | null>(null);
-  const [cart, setCart] = useState<CartItem[]>([]);
   const [giftCards, setGiftCards] = useState<GiftCardRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -320,6 +317,10 @@ export default function App() {
         clearETagCache('/api/gift-cards');
         loadProtectedData(user);
       },
+      onBookingsChanged: () => {
+        clearETagCache('/api/bookings');
+        loadProtectedData(user);
+      },
       onGoalsChanged: () => {
         clearETagCache('/api/goals');
         loadProtectedData(user);
@@ -366,13 +367,15 @@ export default function App() {
   };
 
   const navigate = (tab: TabId) => {
-    if (['seguimiento', 'metas', 'estadisticas', 'configuracion', 'notificaciones', 'escaner_qr'].includes(tab) && !user) {
+    const resolvedTab: TabId =
+      tab === 'agenda_pacientes' || tab === 'reservas' ? 'reservaciones_citas' : tab;
+    if (['seguimiento', 'metas', 'estadisticas', 'configuracion', 'notificaciones', 'escaner_qr'].includes(resolvedTab) && !user) {
       setAuthMode('login');
       setShowAuth(true);
       setDrawerOpen(false);
       return;
     }
-    setActiveTab(tab);
+    setActiveTab(resolvedTab);
     setDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -483,9 +486,13 @@ export default function App() {
   }
 
   if (showSplash) {
+    const resolvedSplashUrl =
+      !bootstrap?.config.splashImageUrl || bootstrap.config.splashImageUrl === '/splash-veso.jpg'
+        ? '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg'
+        : bootstrap.config.splashImageUrl;
     return (
       <SplashScreen
-        imageUrl={bootstrap?.config.splashImageUrl || '/splash-veso.jpg'}
+        imageUrl={resolvedSplashUrl}
         tagline={bootstrap?.config.heroTitle || 'Tu piel en las mejores manos'}
         onFinish={handleSplashFinish}
       />
@@ -516,13 +523,12 @@ export default function App() {
   // Ventanas exclusivas del menú lateral (Colaboradores siempre en la posición #4 para TODOS los roles)
   const sideMenuItems: Array<{ id: TabId; label: string; icon: React.ReactNode; show: boolean }> = [
     {
-      id: 'agenda_pacientes',
-      label: user?.role === 'paciente' ? 'Agendar' : 'Agenda pacientes',
+      id: 'reservaciones_citas',
+      label: 'Reservación y citas',
       icon: <CalendarDays className="h-4 w-4" />,
       show: true,
     },
     { id: 'escaner_qr', label: 'Escáner QR', icon: <QrCode className="h-4 w-4" />, show: canUseQrScanner },
-    { id: 'reservas', label: isOperational ? 'Gestión reservas' : 'Reservas y combos', icon: <ShoppingBag className="h-4 w-4" />, show: true },
     ...(canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'seguimiento', label: 'Seguimiento', icon: <HeartPulse className="h-4 w-4" />, show: true },
     ...(!canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
@@ -924,7 +930,7 @@ export default function App() {
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => navigate('agenda_pacientes')}
+                                  onClick={() => navigate('reservaciones_citas')}
                                   className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-5 text-sm font-bold text-[#412a56] cursor-pointer"
                                 >
                                   <CalendarDays className="h-4 w-4" />
@@ -1272,37 +1278,22 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'agenda_pacientes' && user && (
-                <PatientAgendaView
-                  user={user}
-                  specialties={specialties}
-                  services={services}
-                  bookings={bookings}
-                  onAddSlotToBooking={(item) => {
-                    setCart((p) => [...p, item]);
-                    setActiveTab('reservas');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onRefreshData={() => loadProtectedData(user)}
-                />
-              )}
-
-              {activeTab === 'reservas' && (
-                <BookingView
-                  user={user}
-                  specialties={specialties}
-                  services={services}
-                  combos={combos}
-                  giftCards={giftCards}
-                  bookings={bookings}
-                  cart={cart}
-                  onAddToCart={(item) => setCart((p) => [...p, item])}
-                  onRemoveFromCart={(id) => setCart((p) => p.filter((i) => i.cartId !== id))}
-                  onClearCart={() => setCart([])}
-                  onRequireLogin={() => setShowAuth(true)}
-                  onRefreshData={() => loadProtectedData(user)}
-                />
-              )}
+              {(activeTab === 'reservaciones_citas' ||
+                activeTab === 'agenda_pacientes' ||
+                activeTab === 'reservas') &&
+                user && (
+                  <ReservationsUnifiedView
+                    user={user}
+                    config={config}
+                    specialties={specialties}
+                    services={services}
+                    combos={combos}
+                    bookings={bookings}
+                    giftCards={giftCards}
+                    allUsers={allUsers}
+                    onRefreshData={() => loadProtectedData(user)}
+                  />
+                )}
 
               {activeTab === 'seguimiento' && user && (
                 <TreatmentTrackingView
@@ -1479,7 +1470,7 @@ export default function App() {
                   ? undefined
                   : () => {
                       setModalSpecialty(null);
-                      navigate('agenda_pacientes');
+                      navigate('reservaciones_citas');
                     }
               }
             />

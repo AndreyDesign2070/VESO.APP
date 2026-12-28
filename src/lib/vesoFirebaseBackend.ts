@@ -57,6 +57,7 @@ import type {
   GiftCardTransaction,
   GoalChecklistItem,
   NotificationItem,
+  OccupiedSlot,
   PublicBootstrap,
   PublicUser,
   RegistrationFormField,
@@ -921,7 +922,22 @@ export async function handleVesoApiRequest<T>(
     }
     const now = nowIso();
     nextSite.updatedAt = now;
-    await setDoc(doc(firestoreDb, 'config', 'site'), nextSite);
+    if (JSON.stringify(nextSite).length > 920000) {
+      throw new Error(
+        'La configuración supera el límite de 1 MB de Firestore por el peso de las imágenes. Conecta Google Drive o sube imágenes más livianas.'
+      );
+    }
+    try {
+      await setDoc(doc(firestoreDb, 'config', 'site'), nextSite);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        throw new Error(
+          'No tienes permiso para guardar la configuración. Verifica que tu usuario tenga rol de SuperAdmin, Admin o Gerente y vuelve a iniciar sesión.'
+        );
+      }
+      throw err;
+    }
     if (driveChanged) {
       nextDrive.updatedAt = now;
       await setDoc(doc(firestoreDb, 'config', 'drive'), nextDrive);
@@ -1092,7 +1108,7 @@ export async function handleVesoApiRequest<T>(
     }
     if (pathname.startsWith(`${base}/`) && method === 'PUT') {
       const id = pathname.slice(base.length + 1);
-      await updateDoc(doc(firestoreDb, colName, id), stripUndefined({ ...body, id }));
+      await setDoc(doc(firestoreDb, colName, id), stripUndefined({ ...body, id }), { merge: true });
       const snap = await getDoc(doc(firestoreDb, colName, id));
       return { item: snap.data() } as T;
     }
@@ -1842,14 +1858,34 @@ export async function handleVesoApiRequest<T>(
     return handleVesoApiRequest<T>(`/api/qr/lookup/${encodeURIComponent(code)}`);
   }
 
-  // ---------- 10. BOOKINGS ----------
+  // ---------- 10. BOOKINGS & NON-PII OCCUPIED SLOTS ----------
+  const makeSlotId = (date: string, time: string): string => {
+    const safeDate = String(date || '').replace(/[^0-9-]/g, '').slice(0, 12);
+    const safeTime = String(time || '').replace(/[^0-9]/g, '').slice(0, 6);
+    if (!safeDate || !safeTime) return '';
+    return `${safeDate}_${safeTime}`;
+  };
+
+  if (pathname === '/api/bookings/occupied' && method === 'GET') {
+    const dateParam = parsed.searchParams.get('date');
+    const colRef = collection(firestoreDb, 'bookingSlots');
+    const q = dateParam
+      ? query(colRef, where('date', '==', dateParam), limit(60))
+      : query(colRef, limit(200));
+    const snap = await getDocs(q);
+    const slots = snap.docs
+      .map((d) => d.data() as OccupiedSlot)
+      .filter((s) => s.active === true);
+    return { slots } as T;
+  }
+
   if (pathname === '/api/bookings' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
     const colRef = collection(firestoreDb, 'bookings');
     const q = isOperationalRole(me.role)
-      ? query(colRef, limit(100))
-      : query(colRef, where('patientUserId', '==', me.id), limit(50));
+      ? query(colRef, limit(150))
+      : query(colRef, where('patientUserId', '==', me.id), limit(60));
     const snap = await getDocs(q);
     const data = snap.docs
       .map((d) => d.data() as BookingRecord & { deletedAt?: string | null })
@@ -1861,37 +1897,328 @@ export async function handleVesoApiRequest<T>(
   if (pathname === '/api/bookings' && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me) throw new Error('Debes iniciar sesión para agendar.');
+    const isStaffOp = isOperationalRole(me.role);
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) throw new Error('Selecciona al menos un servicio para continuar.');
+
+    const source: 'paciente' | 'walkin' | 'agendado_staff' =
+      isStaffOp && (body.source === 'walkin' || body.source === 'agendado_staff')
+        ? body.source
+        : 'paciente';
+
+    const scheduledDate = String(body.scheduledDate || items[0]?.day || new Date().toISOString().slice(0, 10)).trim();
+    const scheduledTime = String(body.scheduledTime || items[0]?.hour || '').trim();
+    const slotId = makeSlotId(scheduledDate, scheduledTime);
+
+    // Verificar si el horario ya está ocupado (para paciente y agendado por staff)
+    if (slotId && source !== 'walkin') {
+      const slotSnap = await getDoc(doc(firestoreDb, 'bookingSlots', slotId));
+      if (slotSnap.exists()) {
+        const existingSlot = slotSnap.data() as OccupiedSlot;
+        if (existingSlot.active) {
+          throw new Error(`El horario ${scheduledTime} del ${scheduledDate} ya está ocupado. Elige otra hora disponible.`);
+        }
+      }
+    }
+
+    const totalUsd = Math.max(0, Number(Number(body.totalUsd ?? items.reduce((s: number, i: { price?: number }) => s + Number(i.price || 0), 0)).toFixed(2)));
+    const pointsEarned = Math.max(0, Math.round(Number(body.pointsEarned ?? items.reduce((s: number, i: { points?: number }) => s + Number(i.points || 0), 0))));
+    const giftCardId = body.giftCardId ? String(body.giftCardId) : null;
+    const giftCardCode = body.giftCardCode ? String(body.giftCardCode).toUpperCase() : null;
+    const requestedGcUsd = Math.max(0, Number(Number(body.giftCardDiscountUsd ?? body.giftCardUsedUsd ?? 0).toFixed(2)));
+    const requestedGcPts = Math.max(0, Math.round(Number(body.giftCardPointsUsed || 0)));
+    const giftCardDiscountUsd = Math.min(totalUsd, requestedGcUsd);
+    const finalUsd = Math.max(0, Number((totalUsd - giftCardDiscountUsd).toFixed(2)));
+    const extraDueUsd = Math.max(0, Number(Number(body.extraDueUsd ?? finalUsd).toFixed(2)));
+
+    const allowedStaffStatus =
+      body.status === 'completada' || body.status === 'confirmada' || body.status === 'pendiente'
+        ? body.status
+        : source === 'walkin'
+          ? 'confirmada'
+          : 'pendiente';
+    const initialStatus: BookingRecord['status'] = isStaffOp ? allowedStaffStatus : 'pendiente';
+
+    const patientUserId = isStaffOp && body.patientUserId ? String(body.patientUserId) : me.id;
+    const patientName = isStaffOp && body.patientName ? String(body.patientName).trim() : me.fullName;
+    const patientUsername = isStaffOp && body.patientUsername !== undefined ? String(body.patientUsername).trim() : me.username;
+    const patientNationalId = isStaffOp && body.patientNationalId !== undefined ? String(body.patientNationalId).trim() : String(me.nationalId || '');
+    const patientPhone = isStaffOp && body.patientPhone !== undefined ? String(body.patientPhone).trim() : String(me.phone || '');
+
+    const specialtyIds = Array.from(
+      new Set<string>(
+        (Array.isArray(body.specialtyIds) ? body.specialtyIds : items.map((i: { specialtyId?: string }) => i.specialtyId))
+          .filter((v: unknown): v is string => typeof v === 'string' && v.length > 0)
+      )
+    );
+    const specialtyNames = Array.from(
+      new Set<string>(
+        (Array.isArray(body.specialtyNames) ? body.specialtyNames : items.map((i: { specialtyName?: string }) => i.specialtyName))
+          .filter((v: unknown): v is string => typeof v === 'string' && v.length > 0)
+      )
+    );
+
     const id = makeId('bok');
     const now = nowIso();
+    let giftCardDeducted = false;
+
+    // Descuento inmediato de Gift Card solo si lo ejecuta staff operativo
+    if (isStaffOp && body.deductGiftCardNow && giftCardId && (giftCardDiscountUsd > 0 || requestedGcPts > 0)) {
+      await handleVesoApiRequest(`/api/gift-cards/${giftCardId}/mutate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          balanceDelta: -giftCardDiscountUsd,
+          pointsDelta: -requestedGcPts,
+          note: source === 'walkin' ? `Servicio en local (${id})` : `Reservación agendada (${id})`,
+        }),
+      });
+      giftCardDeducted = true;
+    }
+
     const booking: BookingRecord & { updatedAt: string; deletedAt: string | null } = {
       id,
-      patientUserId: me.id,
-      patientName: me.fullName,
-      items: Array.isArray(body.items) ? body.items : [],
-      totalUsd: Number(body.totalUsd || 0),
-      giftCardCode: body.giftCardCode || null,
-      giftCardDiscountUsd: Number(body.giftCardDiscountUsd || 0),
-      finalUsd: Number(body.finalUsd ?? body.totalUsd ?? 0),
-      pointsEarned: Number(body.pointsEarned || 0),
-      status: 'pendiente',
-      paymentNote: String(body.paymentNote || ''),
+      patientUserId,
+      patientName: patientName || 'Paciente VESO',
+      patientUsername,
+      patientNationalId,
+      patientPhone,
+      scheduledDate,
+      scheduledTime,
+      specialtyIds,
+      specialtyNames,
+      items: items.map((it: Record<string, unknown>) => ({
+        id: String(it.id || ''),
+        kind: it.kind === 'combo' ? 'combo' : 'service',
+        name: String(it.name || 'Servicio'),
+        price: Number(it.price || 0),
+        points: Number(it.points || 0),
+        doctor: String(it.doctor || 'Equipo VESO'),
+        day: String(it.day || scheduledDate),
+        hour: String(it.hour || scheduledTime || 'Por confirmar'),
+        ...(it.specialtyId ? { specialtyId: String(it.specialtyId) } : {}),
+        ...(it.specialtyName ? { specialtyName: String(it.specialtyName) } : {}),
+      })),
+      totalUsd,
+      giftCardId,
+      giftCardCode,
+      giftCardDiscountUsd,
+      giftCardUsedUsd: giftCardDiscountUsd,
+      giftCardPointsUsed: requestedGcPts,
+      giftCardDeducted,
+      extraDueUsd,
+      finalUsd,
+      pointsEarned,
+      pointsAwardedDone: false,
+      status: initialStatus,
+      source,
+      paymentNote: String(body.paymentNote || '').slice(0, 600),
+      createdByUserId: me.id,
+      createdByName: me.fullName,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
     };
-    await setDoc(doc(firestoreDb, 'bookings', id), booking);
-    await createNotificationDoc(me, {
-      title: 'Nueva reserva recibida',
-      body: `${me.fullName} agendó una cita por $${booking.finalUsd.toFixed(2)}.`,
-      category: 'cita',
-      recipientRoles: ['superadmin', 'admin', 'gerente'],
-    }).catch(() => undefined);
+
+    await setDoc(doc(firestoreDb, 'bookings', id), stripUndefined(booking as unknown as Record<string, unknown>));
+
+    // Sincronizar slot ocupado (sin datos personales)
+    if (slotId && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) {
+      const slotDoc: OccupiedSlot = {
+        id: slotId,
+        date: scheduledDate,
+        time: scheduledTime,
+        active: initialStatus !== 'cancelada',
+        status: initialStatus,
+        bookingId: id,
+        updatedAt: now,
+      };
+      await setDoc(doc(firestoreDb, 'bookingSlots', slotId), slotDoc).catch((err) => {
+        console.warn('No se pudo actualizar bookingSlot:', err);
+      });
+    }
+
+    // Acreditar puntos al paciente si el staff marcó completada inmediatamente
+    if (isStaffOp && initialStatus === 'completada' && pointsEarned > 0 && patientUserId && patientUserId !== me.id) {
+      const pRef = doc(firestoreDb, 'users', patientUserId);
+      const pSnap = await getDoc(pRef).catch(() => null);
+      if (pSnap?.exists()) {
+        const pData = pSnap.data() as PublicUser;
+        if (pData.role === 'paciente') {
+          await updateDoc(pRef, {
+            points: Math.max(0, Number(pData.points || 0) + pointsEarned),
+            updatedAt: nowIso(),
+          }).catch(() => undefined);
+          await updateDoc(doc(firestoreDb, 'bookings', id), { pointsAwardedDone: true, updatedAt: nowIso() }).catch(() => undefined);
+        }
+      }
+    }
+
+    // Notificaciones
+    if (source === 'paciente') {
+      const extraTxt = extraDueUsd > 0 && giftCardCode ? ` Saldo extra pendiente: $${extraDueUsd.toFixed(2)}.` : '';
+      await createNotificationDoc(me, {
+        title: 'Nueva reservación recibida',
+        body: `${me.fullName} reservó para ${scheduledDate} ${scheduledTime} ($${totalUsd.toFixed(2)}).${extraTxt}`,
+        category: 'cita',
+        recipientRoles: ['superadmin', 'admin', 'gerente', 'empleado'],
+      }).catch(() => undefined);
+    } else if (patientUserId && patientUserId !== me.id) {
+      await createNotificationDoc(me, {
+        title: source === 'walkin' ? 'Servicio registrado en VESO' : 'Cita agendada para ti',
+        body:
+          source === 'walkin'
+            ? `Se registró tu atención del ${scheduledDate} ${scheduledTime} por $${totalUsd.toFixed(2)}.`
+            : `Se agendó tu cita para el ${scheduledDate} a las ${scheduledTime}.`,
+        category: 'cita',
+        recipientUserIds: [patientUserId],
+      }).catch(() => undefined);
+    }
+
+    await logAudit(
+      me,
+      'reserva_creada',
+      'booking',
+      id,
+      `${source === 'walkin' ? 'Servicio en local' : 'Reserva'} ${scheduledDate} ${scheduledTime} - ${booking.patientName} ($${totalUsd.toFixed(2)})`
+    );
+
     return { booking } as T;
   }
 
-  if (pathname.startsWith('/api/bookings/') && pathname.endsWith('/status') && method === 'POST') {
+  if (
+    pathname.startsWith('/api/bookings/') &&
+    pathname.endsWith('/apply-giftcard') &&
+    method === 'POST'
+  ) {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
     const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'bookings', id), { status: body.status, updatedAt: nowIso() });
+    const bRef = doc(firestoreDb, 'bookings', id);
+    const bSnap = await getDoc(bRef);
+    if (!bSnap.exists()) throw new Error('Reservación no encontrada.');
+    const b = bSnap.data() as BookingRecord;
+
+    const cardId = String(body.giftCardId || b.giftCardId || '');
+    if (!cardId) throw new Error('No se encontró la Gift Card vinculada.');
+    const amountUsd = Math.max(0, Number(Number(body.amountUsd || 0).toFixed(2)));
+    const pointsUsed = Math.max(0, Math.round(Number(body.pointsUsed || 0)));
+    if (amountUsd <= 0 && pointsUsed <= 0) throw new Error('Ingresa un monto o puntos válidos a descontar.');
+
+    await handleVesoApiRequest(`/api/gift-cards/${cardId}/mutate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        balanceDelta: -amountUsd,
+        pointsDelta: -pointsUsed,
+        note: `Descuento aplicado a reservación ${id}`,
+      }),
+    });
+
+    const prevUsed = b.giftCardDeducted ? Number(b.giftCardUsedUsd || b.giftCardDiscountUsd || 0) : 0;
+    const prevPts = b.giftCardDeducted ? Number(b.giftCardPointsUsed || 0) : 0;
+    const nextUsed = Math.min(b.totalUsd, Number((prevUsed + amountUsd).toFixed(2)));
+    const nextPts = prevPts + pointsUsed;
+    const nextFinal = Math.max(0, Number((b.totalUsd - nextUsed).toFixed(2)));
+
+    await updateDoc(bRef, {
+      giftCardId: cardId,
+      ...(body.giftCardCode ? { giftCardCode: String(body.giftCardCode).toUpperCase() } : {}),
+      giftCardDiscountUsd: nextUsed,
+      giftCardUsedUsd: nextUsed,
+      giftCardPointsUsed: nextPts,
+      giftCardDeducted: true,
+      finalUsd: nextFinal,
+      extraDueUsd: nextFinal,
+      updatedAt: nowIso(),
+    });
+    await logAudit(me, 'reserva_giftcard_descontada', 'booking', id, `Descuento $${amountUsd.toFixed(2)} y ${pointsUsed} pts aplicados.`);
+    const updated = await getDoc(bRef);
+    return { booking: updated.data() } as T;
+  }
+
+  if (
+    pathname.startsWith('/api/bookings/') &&
+    pathname.endsWith('/status') &&
+    (method === 'POST' || method === 'PATCH')
+  ) {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    const id = pathname.split('/')[3];
+    const bRef = doc(firestoreDb, 'bookings', id);
+    const bSnap = await getDoc(bRef);
+    if (!bSnap.exists()) throw new Error('Reservación no encontrada.');
+    const b = bSnap.data() as BookingRecord;
+    const nextStatus = body.status as BookingRecord['status'];
+    const now = nowIso();
+
+    if (isOperationalRole(me.role)) {
+      const updates: Record<string, unknown> = { status: nextStatus, updatedAt: now };
+      if (nextStatus === 'completada' && !b.pointsAwardedDone && b.pointsEarned > 0 && b.patientUserId) {
+        const pRef = doc(firestoreDb, 'users', b.patientUserId);
+        const pSnap = await getDoc(pRef).catch(() => null);
+        if (pSnap?.exists()) {
+          const pData = pSnap.data() as PublicUser;
+          if (pData.role === 'paciente') {
+            await updateDoc(pRef, {
+              points: Math.max(0, Number(pData.points || 0) + b.pointsEarned),
+              updatedAt: now,
+            }).catch(() => undefined);
+            updates.pointsAwardedDone = true;
+          }
+        }
+      }
+      await updateDoc(bRef, updates);
+    } else {
+      await updateDoc(bRef, { status: 'cancelada', updatedAt: now });
+    }
+
+    // Actualizar slot asociado
+    const slotDate = b.scheduledDate || b.items[0]?.day || '';
+    const slotTime = b.scheduledTime || b.items[0]?.hour || '';
+    const slotId = makeSlotId(slotDate, slotTime);
+    if (slotId && /^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+      const slotRef = doc(firestoreDb, 'bookingSlots', slotId);
+      const slotSnap = await getDoc(slotRef).catch(() => null);
+      if (slotSnap?.exists() && (slotSnap.data() as OccupiedSlot).bookingId === id) {
+        await updateDoc(slotRef, {
+          active: nextStatus !== 'cancelada',
+          status: isOperationalRole(me.role) ? nextStatus : 'cancelada',
+          updatedAt: now,
+        }).catch(() => undefined);
+      }
+    }
+
+    if (isOperationalRole(me.role) && b.patientUserId && b.patientUserId !== me.id) {
+      await createNotificationDoc(me, {
+        title: `Tu reservación está ${nextStatus}`,
+        body: `Actualización de tu cita del ${slotDate} ${slotTime}.`,
+        category: 'cita',
+        recipientUserIds: [b.patientUserId],
+      }).catch(() => undefined);
+    }
+
+    return { ok: true } as T;
+  }
+
+  if (pathname.startsWith('/api/bookings/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Solo Admin o SuperAdmin pueden eliminar reservaciones.');
+    const id = pathname.split('/')[3];
+    const bRef = doc(firestoreDb, 'bookings', id);
+    const bSnap = await getDoc(bRef).catch(() => null);
+    if (bSnap?.exists()) {
+      const b = bSnap.data() as BookingRecord;
+      const slotDate = b.scheduledDate || b.items[0]?.day || '';
+      const slotTime = b.scheduledTime || b.items[0]?.hour || '';
+      const slotId = makeSlotId(slotDate, slotTime);
+      if (slotId) {
+        const slotRef = doc(firestoreDb, 'bookingSlots', slotId);
+        const sSnap = await getDoc(slotRef).catch(() => null);
+        if (sSnap?.exists() && (sSnap.data() as OccupiedSlot).bookingId === id) {
+          await deleteDoc(slotRef).catch(() => undefined);
+        }
+      }
+    }
+    await deleteDoc(bRef);
     return { ok: true } as T;
   }
 
@@ -2198,6 +2525,7 @@ export function subscribeVesoLiveUpdates(
   callbacks: {
     onNotification?: (latestTitle?: string, latestBody?: string) => void;
     onGiftCardsChanged?: () => void;
+    onBookingsChanged?: () => void;
     onGoalsChanged?: () => void;
     onConfigChanged?: () => void;
   }
@@ -2250,6 +2578,40 @@ export function subscribeVesoLiveUpdates(
           gcQ,
           () => callbacks.onGiftCardsChanged?.(),
           (err) => console.warn('giftCards snapshot:', err.message)
+        )
+      );
+
+      const bokQ =
+        user.role === 'paciente'
+          ? query(collection(firestoreDb, 'bookings'), where('patientUserId', '==', user.id), limit(50))
+          : query(collection(firestoreDb, 'bookings'), limit(100));
+      let bokInit = false;
+      unsubs.push(
+        onSnapshot(
+          bokQ,
+          () => {
+            if (!bokInit) {
+              bokInit = true;
+              return;
+            }
+            callbacks.onBookingsChanged?.();
+          },
+          (err) => console.warn('bookings snapshot:', err.message)
+        )
+      );
+
+      let slotInit = false;
+      unsubs.push(
+        onSnapshot(
+          query(collection(firestoreDb, 'bookingSlots'), limit(150)),
+          () => {
+            if (!slotInit) {
+              slotInit = true;
+              return;
+            }
+            callbacks.onBookingsChanged?.();
+          },
+          (err) => console.warn('bookingSlots snapshot:', err.message)
         )
       );
     }

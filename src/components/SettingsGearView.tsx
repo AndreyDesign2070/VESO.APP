@@ -926,7 +926,11 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
 
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-3.5">
               <div className="flex items-center gap-3">
-                <img src={draft.splashImageUrl || '/splash-veso.jpg'} alt="Fondo inicial" className="h-14 w-10 rounded-lg object-cover" />
+                <img
+                  src={!draft.splashImageUrl || draft.splashImageUrl === '/splash-veso.jpg' ? '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg' : draft.splashImageUrl}
+                  alt="Fondo inicial"
+                  className="h-14 w-10 rounded-lg object-cover"
+                />
                 <div>
                   <p className="text-xs font-bold text-[#412a56]">Pantalla inicial (5 seg)</p>
                   <p className="text-[11px] text-[#1d1822]/65">
