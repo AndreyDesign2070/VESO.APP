@@ -891,8 +891,18 @@ export async function handleVesoApiRequest<T>(
 
   // ---------- 4. CONFIG & DRIVE ----------
   if (pathname === '/api/config' && method === 'PUT') {
-    const me = await getCurrentProfile();
-    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const fbUser = firebaseAuth.currentUser;
+    if (!fbUser) {
+      throw new Error('Tu sesión expiró. Vuelve a iniciar sesión para guardar.');
+    }
+    await fbUser.getIdToken(true).catch(() => undefined);
+    cachedUserProfile = null;
+    const me = await loadOrCreateUserProfile(fbUser);
+    if (!me || !isManagerRole(me.role)) {
+      throw new Error(
+        `Tu sesión actual no tiene rol de administración (rol detectado: ${me?.role || 'ninguno'}).`
+      );
+    }
     const siteKeys = new Set([
       'appName', 'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
       'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
@@ -914,36 +924,91 @@ export async function handleVesoApiRequest<T>(
     let driveChanged = false;
 
     for (const [k, v] of Object.entries(body)) {
-      if (siteKeys.has(k)) nextSite[k] = v;
-      if (driveKeys.has(k)) {
+      if (siteKeys.has(k) && v !== undefined) nextSite[k] = v;
+      if (driveKeys.has(k) && v !== undefined) {
         nextDrive[k] = v;
         driveChanged = true;
       }
     }
+
+    // Normalizar tipos antes de enviar a Firestore para evitar rechazos de reglas
     const now = nowIso();
     nextSite.updatedAt = now;
-    if (JSON.stringify(nextSite).length > 920000) {
+    nextSite.appName = String(nextSite.appName || 'VESO Integral').trim().slice(0, 200) || 'VESO Integral';
+    const parsedVipPrice = Number(nextSite.vipMonthlyPrice ?? 0);
+    nextSite.vipMonthlyPrice = Number.isFinite(parsedVipPrice) ? parsedVipPrice : 0;
+
+    for (const strKey of [
+      'tagline', 'heroTitle', 'heroSubtitle', 'heroBannerImageUrl',
+      'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
+      'aboutTitle', 'aboutSummary', 'mission', 'vision', 'contactPhone',
+      'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
+      'contactInstagram', 'contactMapUrl', 'paymentIntro',
+      'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
+      'giftCardImageUrl',
+    ]) {
+      if (nextSite[strKey] === null || nextSite[strKey] === undefined) {
+        nextSite[strKey] = '';
+      } else {
+        nextSite[strKey] = String(nextSite[strKey]);
+      }
+    }
+    for (const arrKey of ['values', 'banks', 'vipBenefitsSummary']) {
+      if (!Array.isArray(nextSite[arrKey])) {
+        nextSite[arrKey] = [];
+      } else {
+        nextSite[arrKey] = (nextSite[arrKey] as unknown[]).map((x) => String(x ?? '').trim()).filter(Boolean);
+      }
+    }
+    if (!Array.isArray(nextSite.paymentAccounts)) nextSite.paymentAccounts = [];
+    if (!Array.isArray(nextSite.vipTiers)) nextSite.vipTiers = [];
+
+    // Validar límites de campos antes de escribir en Firestore
+    const maxLenChecks: Array<[string, number, string]> = [
+      ['heroBannerImageUrl', 900000, 'Banner principal'],
+      ['appIconUrl', 900000, 'Icono app (Usuarios)'],
+      ['collaboratorAppIconUrl', 900000, 'Icono app (Colaboradores)'],
+      ['splashImageUrl', 900000, 'Pantalla inicial'],
+      ['giftCardImageUrl', 900000, 'Imagen Gift Card'],
+      ['aboutSummary', 12000, 'Resumen Quiénes somos'],
+      ['policyText', 15000, 'Políticas'],
+      ['dataHandlingText', 15000, 'Manejo de datos'],
+    ];
+    for (const [key, max, label] of maxLenChecks) {
+      const val = nextSite[key];
+      if (typeof val === 'string' && val.length > max) {
+        throw new Error(
+          `El campo "${label}" supera el tamaño máximo permitido. Conecta Google Drive o sube una imagen más liviana.`
+        );
+      }
+    }
+
+    const cleanSite = stripUndefined(nextSite);
+    const payloadSize = JSON.stringify(cleanSite).length;
+    if (payloadSize > 920000) {
       throw new Error(
         'La configuración supera el límite de 1 MB de Firestore por el peso de las imágenes. Conecta Google Drive o sube imágenes más livianas.'
       );
     }
+
     try {
-      await setDoc(doc(firestoreDb, 'config', 'site'), nextSite);
+      await setDoc(doc(firestoreDb, 'config', 'site'), cleanSite);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : String(err);
       if (code === 'permission-denied') {
         throw new Error(
-          'No tienes permiso para guardar la configuración. Verifica que tu usuario tenga rol de SuperAdmin, Admin o Gerente y vuelve a iniciar sesión.'
+          `Firestore rechazó el guardado de configuración (rol: ${me.role}, usuario: ${me.username}, tamaño: ${Math.round(payloadSize / 1024)} KB). Si acabas de actualizar datos o imágenes, revisa que estén dentro del límite o intenta volver a iniciar sesión.`
         );
       }
-      throw err;
+      throw new Error(rawMsg || 'No se pudo guardar la configuración.');
     }
     if (driveChanged) {
       nextDrive.updatedAt = now;
-      await setDoc(doc(firestoreDb, 'config', 'drive'), nextDrive);
+      await setDoc(doc(firestoreDb, 'config', 'drive'), stripUndefined(nextDrive));
     }
     await logAudit(me, 'config_actualizada', 'config', 'site', 'Configuración general actualizada.');
-    return { config: { ...nextSite, ...nextDrive } } as T;
+    return { config: { ...cleanSite, ...nextDrive } } as T;
   }
 
   if (pathname === '/api/drive/script-template' && method === 'GET') {

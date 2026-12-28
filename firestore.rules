@@ -92,45 +92,45 @@ service cloud.firestore {
 
     // ---------- Validation Blueprints ----------
     function isValidSiteConfig(data) {
-      return isReqStr(data, 'appName', 120)
-        && isReqStr(data, 'updatedAt', 60)
-        && isOptStr(data, 'tagline', 160)
-        && isOptStr(data, 'heroTitle', 200)
-        && isOptStr(data, 'heroSubtitle', 400)
-        && isOptStr(data, 'heroBannerImageUrl', 480000)
-        && isOptStr(data, 'appIconUrl', 480000)
-        && isOptStr(data, 'collaboratorAppIconUrl', 480000)
-        && isOptStr(data, 'splashImageUrl', 480000)
-        && isOptStr(data, 'scheduleDays', 200)
-        && isOptStr(data, 'scheduleHours', 200)
-        && isOptStr(data, 'scheduleNotes', 1500)
-        && isOptStr(data, 'aboutTitle', 160)
-        && isOptStr(data, 'aboutSummary', 6000)
-        && isOptStr(data, 'mission', 2500)
-        && isOptStr(data, 'vision', 2500)
-        && isOptStrList(data, 'values', 20)
-        && isOptStr(data, 'contactPhone', 60)
-        && isOptStr(data, 'contactWhatsapp', 60)
-        && isOptStr(data, 'contactWhatsapp2', 60)
-        && isOptStr(data, 'contactEmail', 160)
-        && isOptStr(data, 'contactAddress', 500)
-        && isOptStr(data, 'contactInstagram', 300)
-        && isOptStr(data, 'contactMapUrl', 2000)
-        && isOptStr(data, 'paymentIntro', 2000)
-        && isOptList(data, 'paymentAccounts', 20)
-        && isOptStrList(data, 'banks', 40)
-        && isOptStr(data, 'policyTitle', 200)
-        && isOptStr(data, 'policyText', 8000)
-        && isOptStr(data, 'dataHandlingTitle', 200)
-        && isOptStr(data, 'dataHandlingText', 8000)
+      return isReqStr(data, 'appName', 200)
+        && isReqStr(data, 'updatedAt', 80)
+        && isOptStr(data, 'tagline', 400)
+        && isOptStr(data, 'heroTitle', 400)
+        && isOptStr(data, 'heroSubtitle', 800)
+        && isOptStr(data, 'heroBannerImageUrl', 900000)
+        && isOptStr(data, 'appIconUrl', 900000)
+        && isOptStr(data, 'collaboratorAppIconUrl', 900000)
+        && isOptStr(data, 'splashImageUrl', 900000)
+        && isOptStr(data, 'scheduleDays', 400)
+        && isOptStr(data, 'scheduleHours', 400)
+        && isOptStr(data, 'scheduleNotes', 3000)
+        && isOptStr(data, 'aboutTitle', 300)
+        && isOptStr(data, 'aboutSummary', 12000)
+        && isOptStr(data, 'mission', 5000)
+        && isOptStr(data, 'vision', 5000)
+        && isOptList(data, 'values', 50)
+        && isOptStr(data, 'contactPhone', 100)
+        && isOptStr(data, 'contactWhatsapp', 100)
+        && isOptStr(data, 'contactWhatsapp2', 100)
+        && isOptStr(data, 'contactEmail', 200)
+        && isOptStr(data, 'contactAddress', 1000)
+        && isOptStr(data, 'contactInstagram', 500)
+        && isOptStr(data, 'contactMapUrl', 4000)
+        && isOptStr(data, 'paymentIntro', 4000)
+        && isOptList(data, 'paymentAccounts', 40)
+        && isOptList(data, 'banks', 80)
+        && isOptStr(data, 'policyTitle', 400)
+        && isOptStr(data, 'policyText', 15000)
+        && isOptStr(data, 'dataHandlingTitle', 400)
+        && isOptStr(data, 'dataHandlingText', 15000)
         && isOptNum(data, 'vipMonthlyPrice')
-        && isOptList(data, 'vipTiers', 10)
-        && isOptStrList(data, 'vipBenefitsSummary', 30)
-        && isOptStr(data, 'giftCardImageUrl', 480000);
+        && isOptList(data, 'vipTiers', 20)
+        && isOptList(data, 'vipBenefitsSummary', 50)
+        && isOptStr(data, 'giftCardImageUrl', 900000);
     }
 
     function isValidDriveConfig(data) {
-      return isReqStr(data, 'updatedAt', 60)
+      return isReqStr(data, 'updatedAt', 80)
         && isOptStr(data, 'driveRootFolderId', 200)
         && isOptStr(data, 'driveUsersFolderId', 200)
         && isOptStr(data, 'drivePatientsPhotosFolderId', 200)
@@ -141,10 +141,10 @@ service cloud.firestore {
         && isOptStr(data, 'driveMultimediaFolderId', 200)
         && isOptStr(data, 'drivePatientsSheetId', 200)
         && isOptStr(data, 'driveTrackingSheetId', 200)
-        && isOptStr(data, 'driveOwnerEmail', 160)
-        && isOptStr(data, 'driveScriptUrl', 1000)
-        && isOptStr(data, 'driveLastSyncAt', 60)
-        && isOptStr(data, 'driveLastSyncError', 500)
+        && isOptStr(data, 'driveOwnerEmail', 200)
+        && isOptStr(data, 'driveScriptUrl', 2000)
+        && isOptStr(data, 'driveLastSyncAt', 80)
+        && isOptStr(data, 'driveLastSyncError', 1000)
         && isOptMap(data, 'driveFolderUrls');
     }
 
@@ -516,13 +516,13 @@ service cloud.firestore {
 
     match /config/site {
       allow get: if true;
-      allow create, update: if isSignedIn() && isValidSiteConfig(incoming()) && isManager();
+      allow create, update: if isSignedIn() && isManager() && isValidSiteConfig(incoming());
       allow delete: if false;
     }
 
     match /config/drive {
       allow get: if isManager();
-      allow create, update: if isSignedIn() && isValidDriveConfig(incoming()) && isManager();
+      allow create, update: if isSignedIn() && isManager() && isValidDriveConfig(incoming());
       allow delete: if false;
     }
 
