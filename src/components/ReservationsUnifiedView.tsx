@@ -208,7 +208,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const [wkClientName, setWkClientName] = useState('');
   const [wkClientPhone, setWkClientPhone] = useState('');
   const [wkNote, setWkNote] = useState('');
-  const [wkStatus, setWkStatus] = useState<'completada' | 'confirmada'>('completada');
+  const [wkStatus] = useState<'completada' | 'confirmada'>('confirmada');
   const [wkBusy, setWkBusy] = useState(false);
 
   // ---------- ESTADO STAFF TAB 3: AGENDAR ----------
@@ -1754,22 +1754,9 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               placeholder="Nota del servicio o método de pago (opcional)"
               className="min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm"
             />
-            <div className="flex flex-wrap gap-2">
-              {(['completada', 'confirmada'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setWkStatus(st)}
-                  className={`min-h-[36px] rounded-xl px-3.5 text-xs font-bold cursor-pointer ${
-                    wkStatus === st
-                      ? 'bg-[#412a56] text-[#ffb5c0]'
-                      : 'border border-[#e5dce9] bg-white text-[#412a56]'
-                  }`}
-                >
-                  {st === 'completada' ? 'Completada (+pts)' : 'Confirmada'}
-                </button>
-              ))}
-            </div>
+            <p className="rounded-xl bg-[#f6f3f8] px-3 py-2 text-xs font-semibold text-[#412a56]">
+              Al confirmar el servicio se acreditarán automáticamente los puntos al paciente y a su Gift Card.
+            </p>
             <div className="rounded-2xl bg-[#fff0f3] p-3.5 text-sm space-y-1">
               <div className="flex justify-between">
                 <span>Subtotal servicios</span>
@@ -1792,7 +1779,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               onClick={handleWalkinSubmit}
               className="w-full min-h-[48px] rounded-xl bg-[#412a56] text-sm font-bold text-[#ffb5c0] disabled:opacity-60 cursor-pointer"
             >
-              {wkBusy ? 'Registrando…' : 'Registrar servicio'}
+              {wkBusy ? 'Confirmando…' : 'Confirmar servicio (+pts)'}
             </button>
           </div>
         </div>
@@ -2248,24 +2235,17 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
 
             {/* Acciones */}
             <div className="grid grid-cols-2 gap-2">
-              {detailBooking.status === 'pendiente' && (
+              {(detailBooking.status === 'pendiente' ||
+                (detailBooking.status === 'confirmada' && !detailBooking.pointsAwardedDone && detailBooking.pointsEarned > 0)) && (
                 <button
                   type="button"
                   disabled={modalBusy}
                   onClick={() => handleUpdateBookingStatus(detailBooking.id, 'confirmada')}
-                  className="min-h-[42px] rounded-xl bg-[#ffb5c0] text-xs font-bold text-[#412a56] cursor-pointer"
+                  className="col-span-2 min-h-[44px] rounded-xl bg-[#412a56] text-xs font-bold text-[#ffb5c0] hover:bg-[#352147] cursor-pointer"
                 >
-                  Confirmar cita
-                </button>
-              )}
-              {detailBooking.status !== 'completada' && detailBooking.status !== 'cancelada' && (
-                <button
-                  type="button"
-                  disabled={modalBusy}
-                  onClick={() => handleUpdateBookingStatus(detailBooking.id, 'completada')}
-                  className="min-h-[42px] rounded-xl bg-[#412a56] text-xs font-bold text-white cursor-pointer"
-                >
-                  Completar (+pts)
+                  {detailBooking.pointsEarned > 0 && !detailBooking.pointsAwardedDone
+                    ? `Confirmar (+${detailBooking.pointsEarned} pts)`
+                    : 'Confirmar'}
                 </button>
               )}
               <a

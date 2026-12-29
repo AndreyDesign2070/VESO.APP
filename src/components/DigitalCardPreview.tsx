@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MessageCircle, Calendar, Share2, ImagePlus, CheckCircle2 } from 'lucide-react';
 import type { SpecialtyItem } from '../lib/types';
 
@@ -18,6 +18,11 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
 }) => {
   const [sharing, setSharing] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [specialty.cardImageUrl]);
 
   const doctorLabel = specialty.doctorName || specialty.name;
   const shareText = `Tarjeta digital de ${doctorLabel} · ${specialty.name} — VESO Dermatología Integral`;
@@ -109,12 +114,23 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   return (
     <div className="veso-fade-in space-y-3">
       <div className="overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white shadow-lg">
-        <img
-          src={specialty.cardImageUrl}
-          alt={`Tarjeta digital de ${doctorLabel}`}
-          className="w-full max-h-[65vh] object-contain bg-[#fff0f3]"
-          referrerPolicy="no-referrer"
-        />
+        {imgFailed ? (
+          <div className="flex flex-col items-center justify-center bg-[#fff0f3] px-6 py-10 text-center">
+            <ImagePlus className="h-8 w-8 text-[#412a56]" />
+            <p className="mt-2 text-sm font-bold text-[#412a56]">No se pudo mostrar la imagen</p>
+            <p className="mt-1 text-xs text-[#1d1822]/70">
+              Vuelve a subir la tarjeta de presentación en Configuración para actualizarla.
+            </p>
+          </div>
+        ) : (
+          <img
+            src={specialty.cardImageUrl}
+            alt={`Tarjeta digital de ${doctorLabel}`}
+            className="w-full max-h-[65vh] object-contain bg-[#fff0f3]"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e5dce9] p-4">
           <div>
             <p className="text-base font-bold text-[#412a56]">{doctorLabel}</p>

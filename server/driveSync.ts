@@ -217,6 +217,60 @@ function doPost(e) {
       });
     }
 
+function tryMakePublic_(file) {
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {}
+}
+
+function scanFolderFiles_(folder, subfolder, category, out) {
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next();
+    if (f.isTrashed()) continue;
+    var mime = String(f.getMimeType() || '');
+    if (mime === 'application/vnd.google-apps.spreadsheet') continue;
+    tryMakePublic_(f);
+    var name = String(f.getName() || 'Archivo');
+    var itemUrl = f.getUrl();
+    if (category === 'enlace' && (mime === 'text/plain' || name.toLowerCase().slice(-4) === '.txt')) {
+      try {
+        var lines = String(f.getBlob().getDataAsString() || '').split(/\\r?\\n/).filter(function(l) { return l.trim(); });
+        if (lines.length >= 2 && /^https?:\\/\\//i.test(lines[1].trim())) {
+          name = lines[0].trim();
+          itemUrl = lines[1].trim();
+        } else if (lines.length === 1 && /^https?:\\/\\//i.test(lines[0].trim())) {
+          itemUrl = lines[0].trim();
+        }
+      } catch (readErr) {}
+    }
+    out.push({
+      fileId: f.getId(),
+      title: name,
+      filename: String(f.getName() || 'Archivo'),
+      mimeType: mime,
+      category: category,
+      subfolder: subfolder,
+      url: itemUrl,
+      driveUrl: f.getUrl(),
+      sizeBytes: Number(f.getSize() || 0),
+      updatedAt: (f.getLastUpdated ? f.getLastUpdated() : f.getDateCreated()).toISOString()
+    });
+  }
+}
+
+    if (action === 'list_files') {
+      var out = [];
+      scanFolderFiles_(st.mmFotos, 'MULTIMEDIA/FOTOS', 'foto', out);
+      scanFolderFiles_(st.mmVideos, 'MULTIMEDIA/VIDEOS', 'video', out);
+      scanFolderFiles_(st.mmDocumentos, 'MULTIMEDIA/DOCUMENTOS', 'documento', out);
+      scanFolderFiles_(st.mmEnlaces, 'MULTIMEDIA/ENLACES', 'enlace', out);
+      scanFolderFiles_(st.giftCard, 'TARJETAS/GIFT CARD', 'foto', out);
+      scanFolderFiles_(st.presentacion, 'TARJETAS/PRESENTACION', 'foto', out);
+      scanFolderFiles_(st.colaboradores, 'COLABORADORES', 'foto', out);
+      return jsonOut_({ ok: true, files: out });
+    }
+
     if (action === 'append_patient') {
       var sheet = st.pacientesSheet.sheet;
       var userId = String(payload.userId || '');
@@ -266,10 +320,9 @@ function doPost(e) {
       }
       var blob = Utilities.newBlob(Utilities.base64Decode(b64), mimeType, filename);
       var file = folder.createFile(blob);
-      if (payload.target === 'colaboradores') {
-        try {
-          file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-        } catch (shareErr) {}
+      var publicTargets = ['colaboradores', 'giftcard', 'presentacion', 'multimedia_fotos', 'multimedia_videos', 'multimedia_documentos'];
+      if (publicTargets.indexOf(String(payload.target || '')) !== -1) {
+        tryMakePublic_(file);
       }
       return jsonOut_({ ok: true, fileId: file.getId(), url: file.getUrl() });
     }

@@ -103,7 +103,11 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
     }
   };
 
-  useEffect(() => () => stopCamera(), []);
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
+  }, []);
 
   const hydrateEditorFromLookup = (res: LookupResult) => {
     setEditFullName(res.patient?.fullName || res.giftCard.ownerName || '');
@@ -315,22 +319,55 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
     }
   };
 
-  const handleLogout = async () => {
-    stopCamera();
-    await apiRequest('/api/auth/logout', { method: 'POST', retries: 0 }).catch(() => undefined);
-    setAuthToken(null);
-    setUser(null);
-    setLookup(null);
-  };
-
-  const handleCloseScreen = () => {
-    stopCamera();
+  const attemptWindowClose = () => {
     try {
       window.close();
     } catch {
-      // Algunos navegadores bloquean window.close() si no fue abierta por script
+      // ignore
     }
+    try {
+      onExitToApp?.();
+    } catch {
+      // ignore
+    }
+    try {
+      window.open('', '_self')?.close();
+    } catch {
+      // Algunos navegadores bloquean el cierre por script en pestañas normales
+    }
+  };
+
+  const triggerExitAndClose = () => {
+    stopCamera();
+    setAuthToken(null);
+    setUser(null);
+    setLookup(null);
+    setPassword('');
+    setManualCode('');
+    setFeedback(null);
+    // Ejecutar window.close() de forma síncrona dentro del clic para conservar el permiso del navegador
+    attemptWindowClose();
     setScreenClosed(true);
+  };
+
+  const handleLogout = () => {
+    stopCamera();
+    // Disparar logout en segundo plano sin bloquear window.close() ni perder el gesto del usuario
+    void apiRequest('/api/auth/logout', { method: 'POST', retries: 0 }).catch(() => undefined);
+    setAuthToken(null);
+    setUser(null);
+    setLookup(null);
+    setPassword('');
+    setManualCode('');
+    setFeedback(null);
+    if (!isEmbedded) {
+      attemptWindowClose();
+      setScreenClosed(true);
+    }
+  };
+
+  const handleCloseScreen = () => {
+    triggerExitAndClose();
   };
 
   if (!isEmbedded && screenClosed) {
@@ -341,11 +378,20 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
             src={iconUrl}
             alt="VESO Colaborador"
             className="mx-auto h-14 w-14 rounded-2xl border border-[#ffb5c0] object-cover"
+            referrerPolicy="no-referrer"
           />
-          <h1 className="text-lg font-bold text-[#412a56]">Sesión cerrada</h1>
+          <h1 className="text-lg font-bold text-[#412a56]">Aplicación cerrada</h1>
           <p className="text-sm text-[#1d1822]/75">
-            Has salido de la pantalla de colaborador. Ya puedes cerrar esta pestaña o ventana.
+            Has salido de la pantalla de colaborador y tu sesión fue cerrada por seguridad. Si abriste esta página en una pestaña normal del navegador, puedes cerrarla directamente.
           </p>
+          <button
+            type="button"
+            onClick={attemptWindowClose}
+            className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#412a56] px-4 text-sm font-semibold text-white hover:bg-[#352147] cursor-pointer"
+          >
+            <LogOut className="h-4 w-4 text-[#ffb5c0]" />
+            Salir
+          </button>
         </div>
       </div>
     );
@@ -382,9 +428,10 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
             <InstallAppButton
               label="Crear icono"
               compact
-              appTitle="Acceso de colaborador VESO"
+              appTitle="VESO Colaborador"
               iconUrl={iconUrl}
               variant="collab"
+              isCollaboratorOnly
             />
           </div>
         ) : (

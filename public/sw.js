@@ -1,4 +1,4 @@
-const CACHE_NAME = 'veso-integral-v3';
+const CACHE_NAME = 'veso-integral-v4';
 const CORE_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -49,8 +49,9 @@ self.addEventListener('fetch', (event) => {
   if (shouldBypassCache(url)) return;
 
   if (request.mode === 'navigate') {
+    const isScannerNav = url.pathname === '/escaner' || url.pathname.startsWith('/escaner/');
     event.respondWith(
-      fetch(request).catch(() => caches.match('/'))
+      fetch(request).catch(() => caches.match(isScannerNav ? '/escaner' : '/').then((m) => m || caches.match('/')))
     );
     return;
   }

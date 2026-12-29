@@ -158,7 +158,9 @@ service cloud.firestore {
         && isOptStrList(data, 'diseases', 30)
         && isOptMap(data, 'formResponses')
         && isOptStr(data, 'nationalId', 40)
-        && isOptBool(data, 'mustChangePassword');
+        && isOptBool(data, 'mustChangePassword')
+        && isOptStr(data, 'tempPasswordIssuedAt', 60)
+        && isOptStr(data, 'tempPasswordExpiresAt', 60);
     }
 
     function isValidSpecialty(data) {
@@ -549,12 +551,13 @@ service cloud.firestore {
           )
           || (
             request.auth.uid == userId
-            && incoming().role == existing().role
-            && incoming().points == existing().points
-            && incoming().isVip == existing().isVip
-            && incoming().isActive == existing().isActive
+            && incoming().get('role', 'paciente') == existing().get('role', 'paciente')
+            && incoming().get('points', 0) == existing().get('points', 0)
+            && incoming().get('isVip', false) == existing().get('isVip', false)
+            && incoming().get('isActive', true) == existing().get('isActive', true)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'avatarUrl', 'diseases', 'formResponses', 'nationalId', 'mustChangePassword', 'updatedAt'
+              'fullName', 'phone', 'avatarUrl', 'diseases', 'formResponses', 'nationalId',
+              'mustChangePassword', 'tempPasswordIssuedAt', 'tempPasswordExpiresAt', 'updatedAt'
             ])
           )
         );
@@ -876,6 +879,13 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().userId == request.auth.uid;
       allow delete: if isValidId(subId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /passwordResetRequests/{reqId} {
+      // Only operational staff can read; writes occur exclusively through the verified Admin SDK backend.
+      allow get: if isValidId(reqId) && isSignedIn() && isOperational();
+      allow list: if isSignedIn() && isOperational();
+      allow create, update, delete: if false;
     }
 
     match /auditLogs/{logId} {

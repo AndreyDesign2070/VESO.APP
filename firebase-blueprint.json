@@ -82,7 +82,7 @@
         "deletedAt": { "type": "string", "maxLength": 60 },
         "createdAt": { "type": "string", "maxLength": 60 },
         "updatedAt": { "type": "string", "maxLength": 60 },
-        "avatarUrl": { "type": "string", "maxLength": 2000 },
+        "avatarUrl": { "type": "string", "maxLength": 480000 },
         "driveFolderId": { "type": "string", "maxLength": 200 },
         "collaboratorId": { "type": "string", "maxLength": 128 },
         "points": { "type": "number" },
@@ -97,7 +97,9 @@
         "diseases": { "type": "array" },
         "formResponses": { "type": "object" },
         "nationalId": { "type": "string", "maxLength": 40 },
-        "mustChangePassword": { "type": "boolean" }
+        "mustChangePassword": { "type": "boolean" },
+        "tempPasswordIssuedAt": { "type": "string", "maxLength": 60 },
+        "tempPasswordExpiresAt": { "type": "string", "maxLength": 60 }
       },
       "required": ["id", "username", "fullName", "role", "isActive", "createdAt", "updatedAt"]
     },
@@ -112,7 +114,7 @@
         "doctorName": { "type": "string", "maxLength": 160 },
         "doctorTitle": { "type": "string", "maxLength": 160 },
         "doctorWhatsapp": { "type": "string", "maxLength": 60 },
-        "cardImageUrl": { "type": "string", "maxLength": 2000 },
+        "cardImageUrl": { "type": "string", "maxLength": 480000 },
         "scheduleHint": { "type": "string", "maxLength": 300 },
         "isActive": { "type": "boolean" },
         "deletedAt": { "type": "string", "maxLength": 60 }
@@ -577,6 +579,34 @@
     "/pushSubscriptions/{subId}": {
       "schema": { "$ref": "#/entities/PushSubscription" },
       "description": "Web Push subscriptions."
+    },
+    "/passwordResetRequests/{reqId}": {
+      "schema": {
+        "title": "PasswordResetRequest",
+        "description": "Server-managed temporary password reset requests verified with cédula and consent.",
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "maxLength": 128 },
+          "userId": { "type": "string", "maxLength": 128 },
+          "username": { "type": "string", "maxLength": 80 },
+          "fullName": { "type": "string", "maxLength": 160 },
+          "phone": { "type": "string", "maxLength": 60 },
+          "role": { "type": "string" },
+          "maskedNationalId": { "type": "string", "maxLength": 40 },
+          "note": { "type": "string", "maxLength": 240 },
+          "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+          "requestedAt": { "type": "string", "maxLength": 60 },
+          "requestExpiresAt": { "type": "string", "maxLength": 60 },
+          "consentConfirmed": { "type": "boolean" },
+          "approvedByUid": { "type": "string", "maxLength": 128 },
+          "approvedByName": { "type": "string", "maxLength": 160 },
+          "approvedByRole": { "type": "string", "maxLength": 40 },
+          "approvedAt": { "type": "string", "maxLength": 60 },
+          "tempPasswordExpiresAt": { "type": "string", "maxLength": 60 }
+        },
+        "required": ["id", "userId", "username", "fullName", "status", "requestedAt"]
+      },
+      "description": "Staff-reviewed temporary password requests (written exclusively by the backend Admin SDK)."
     },
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

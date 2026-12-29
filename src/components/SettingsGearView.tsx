@@ -20,7 +20,8 @@ import {
   Film,
   Link2,
 } from 'lucide-react';
-import { apiRequest, clearETagCache, compressImageToWebP, uploadMediaFile } from '../lib/api';
+import { apiRequest, clearETagCache, compressImageToBudget, uploadMediaFile } from '../lib/api';
+import { saveCachedMediaConfig } from '../lib/pwa';
 import type {
   CollaboratorPartner,
   ComboPackage,
@@ -82,7 +83,17 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
   collaborators,
   onRefreshAll,
 }) => {
-  const [section, setSection] = useState<'general' | 'quienes' | 'pagos' | 'especialidades' | 'servicios' | 'combos' | 'colaboradores' | 'drive'>('general');
+  type SettingsSection = 'general' | 'quienes' | 'pagos' | 'especialidades' | 'servicios' | 'combos' | 'colaboradores' | 'drive';
+  const [section, setSection] = useState<SettingsSection>(() => {
+    try {
+      const saved = window.localStorage.getItem('veso_settings_section') as SettingsSection | null;
+      const valid: SettingsSection[] = ['general', 'quienes', 'pagos', 'especialidades', 'servicios', 'combos', 'colaboradores', 'drive'];
+      if (saved && valid.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'general';
+  });
   const [draft, setDraft] = useState<SiteConfig>({
     ...config,
     heroBannerImageUrl: config.heroBannerImageUrl || '',
@@ -95,6 +106,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     driveFolderUrls: config.driveFolderUrls || {},
   });
   const [saving, setSaving] = useState(false);
+  const [valuesText, setValuesText] = useState(() => (config.values || []).join(', '));
   const [feedback, setFeedback] = useState<string | null>(null);
   const [uploadDims, setUploadDims] = useState<Record<string, string>>({});
   const [driveItems, setDriveItems] = useState<DriveLinkItem[]>([]);
@@ -102,6 +114,8 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
   const [scriptCopied, setScriptCopied] = useState(false);
   const [mmCategory, setMmCategory] = useState<'foto' | 'video' | 'documento'>('foto');
   const [mmTitle, setMmTitle] = useState('');
+  const [driveFilter, setDriveFilter] = useState<'todos' | 'foto' | 'video' | 'documento' | 'enlace'>('todos');
+  const [showResetDriveConfirm, setShowResetDriveConfirm] = useState(false);
 
   // Modales de edición con lápiz
   const [editingSpec, setEditingSpec] = useState<SpecialtyItem | null>(null);
@@ -156,6 +170,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             driveScriptUrl: res.config.driveScriptUrl || '',
             driveFolderUrls: res.config.driveFolderUrls || {},
           });
+          setValuesText((res.config.values || []).join(', '));
         }
       })
       .catch(() => undefined);
@@ -173,9 +188,25 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setSaving(true);
     setFeedback(null);
     try {
-      const merged = { ...draft, ...(override || {}) };
+      const parsedValues = valuesText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const merged = {
+        ...draft,
+        values: parsedValues,
+        ...(override || {}),
+      };
       await apiRequest('/api/config', { method: 'PUT', body: JSON.stringify(merged) });
       setDraft(merged);
+      setValuesText((merged.values || []).join(', '));
+      saveCachedMediaConfig({
+        splashImageUrl: merged.splashImageUrl || '',
+        appIconUrl: merged.appIconUrl || '',
+        collaboratorAppIconUrl: merged.collaboratorAppIconUrl || '',
+        heroBannerImageUrl: merged.heroBannerImageUrl || '',
+        giftCardImageUrl: merged.giftCardImageUrl || '',
+      });
       refreshCatalog();
       setFeedback('Cambios guardados y aplicados en toda la aplicación.');
     } catch (err) {
@@ -188,7 +219,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
   const handleImageUpload = async (
     file: File | undefined,
     purpose: 'icon' | 'splash' | 'card' | 'giftcard' | 'logo' | 'qr',
-    onDone: (url: string) => void,
+    onDone: (url: string) => void | Promise<void>,
     label?: string,
     slotKey?: string
   ) => {
@@ -200,12 +231,14 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       if (slotKey && dimsText) {
         setUploadDims((prev) => ({ ...prev, [slotKey]: dimsText }));
       }
-      onDone(uploaded.url);
+      await onDone(uploaded.url);
       const sizeMsg = dimsText ? ` Tamaño optimizado: ${dimsText}.` : '';
-      setFeedback(
-        draft.driveScriptUrl
-          ? `Imagen optimizada, guardada y sincronizada con Google Drive.${sizeMsg}`
-          : `Imagen optimizada en WebP y cargada correctamente.${sizeMsg}`
+      setFeedback((prev) =>
+        prev && /rechaz|permiso|error|no se pudo/i.test(prev)
+          ? prev
+          : draft.driveScriptUrl
+            ? `Imagen optimizada, guardada y sincronizada con Google Drive.${sizeMsg}`
+            : `Imagen optimizada en WebP y guardada correctamente.${sizeMsg}`
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Error al subir imagen.');
@@ -224,7 +257,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setSaving(true);
     setFeedback(null);
     try {
-      const compressed = await compressImageToWebP(file, 512, 0.88);
+      const compressed = await compressImageToBudget(file, 512, 0.85, 180000);
       const commaIdx = compressed.dataUrl.indexOf(',');
       const header = commaIdx >= 0 ? compressed.dataUrl.slice(0, commaIdx) : '';
       const mimeMatch = header.match(/data:([^;]+)/);
@@ -272,7 +305,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ ok: boolean; config: SiteConfig; urls: Record<string, string> }>('/api/drive/connect', {
+      const res = await apiRequest<{ ok: boolean; config: SiteConfig; urls: Record<string, string>; importedCount?: number }>('/api/drive/connect', {
         method: 'POST',
         retries: 0,
         body: JSON.stringify({ scriptUrl: draft.driveScriptUrl.trim() }),
@@ -286,10 +319,70 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         driveScriptUrl: res.config.driveScriptUrl || '',
         driveFolderUrls: res.urls || res.config.driveFolderUrls || {},
       });
+      await refreshDriveItems();
       refreshCatalog();
-      setFeedback('¡Google Drive vinculado! Todas las carpetas y hojas de Google Sheets fueron creadas y verificadas.');
+      setFeedback(
+        `¡Google Drive vinculado! Carpetas y hojas listas${
+          res.importedCount ? ` y ${res.importedCount} archivo(s) traídos automáticamente desde Drive.` : '.'
+        }`
+      );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'No se pudo vincular con Google Drive.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePullDriveFiles = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        importedCount: number;
+        totalCount: number;
+        items: DriveLinkItem[];
+        driveLastSyncAt: string;
+      }>('/api/drive/sync-files', { method: 'POST', retries: 0 });
+      setDriveItems(res.items || []);
+      setDraft((prev) => ({ ...prev, driveLastSyncAt: res.driveLastSyncAt, driveLastSyncError: null }));
+      setFeedback(
+        `Archivos de Drive actualizados: ${res.totalCount} archivo(s) visibles en la app (${res.importedCount} nuevo(s)).`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudieron leer los archivos de Drive.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetDrive = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; deletedItems: number; config: SiteConfig }>('/api/drive/reset', {
+        method: 'POST',
+        retries: 0,
+      });
+      setDraft({
+        ...res.config,
+        heroBannerImageUrl: res.config.heroBannerImageUrl || '',
+        contactWhatsapp2: res.config.contactWhatsapp2 || '',
+        giftCardImageUrl: res.config.giftCardImageUrl || '',
+        vipTiers: normalizeVipTiers(res.config.vipTiers),
+        banks: res.config.banks || [],
+        driveOwnerEmail: res.config.driveOwnerEmail || 'vesodermat.app@gmail.com',
+        driveScriptUrl: '',
+        driveFolderUrls: {},
+        driveLastSyncAt: null,
+        driveLastSyncError: null,
+      });
+      setDriveItems([]);
+      setShowResetDriveConfirm(false);
+      refreshCatalog();
+      setFeedback('Enlaces anteriores eliminados. Todo quedó limpio y listo para volver a vincular tu Google Drive desde cero.');
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo limpiar la vinculación de Drive.');
     } finally {
       setSaving(false);
     }
@@ -306,8 +399,9 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         driveLastSyncAt: string | null;
       }>('/api/drive/sync-now', { method: 'POST', retries: 0 });
       setDraft((prev) => ({ ...prev, driveLastSyncAt: res.driveLastSyncAt, driveLastSyncError: null }));
+      await refreshDriveItems();
       setFeedback(
-        `Sincronización completa: ${res.patientsSynced} paciente(s), ${res.trackingSynced} seguimiento(s) y ${res.filesSynced} imagen(es) actualizadas en Drive.`
+        `Sincronización completa: ${res.patientsSynced} paciente(s), ${res.trackingSynced} seguimiento(s) y ${res.filesSynced} archivo(s) de Drive sincronizados.`
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'No se pudo sincronizar ahora.');
@@ -646,7 +740,14 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
           <button
             key={t.id}
             type="button"
-            onClick={() => setSection(t.id)}
+            onClick={() => {
+              setSection(t.id);
+              try {
+                window.localStorage.setItem('veso_settings_section', t.id);
+              } catch {
+                // ignore
+              }
+            }}
             className={`min-h-[42px] min-w-0 rounded-xl px-1 py-1.5 text-center text-[10.5px] sm:text-xs font-semibold leading-tight break-words cursor-pointer transition-colors ${
               section === t.id
                 ? 'bg-[#412a56] text-[#ffb5c0] shadow-sm'
@@ -861,12 +962,12 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#412a56] px-3 py-1.5 text-xs font-semibold text-white">
                   <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
                   Subir fondo
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'splash', (url) => setDraft({ ...draft, heroBannerImageUrl: url }), undefined, 'banner')} />
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'splash', (url) => { setDraft((prev) => ({ ...prev, heroBannerImageUrl: url })); return saveConfig({ heroBannerImageUrl: url }); }, undefined, 'banner')} />
                 </label>
                 {draft.heroBannerImageUrl && (
                   <button
                     type="button"
-                    onClick={() => setDraft({ ...draft, heroBannerImageUrl: '' })}
+                    onClick={() => { setDraft((prev) => ({ ...prev, heroBannerImageUrl: '' })); saveConfig({ heroBannerImageUrl: '' }); }}
                     className="rounded-lg border border-[#e5dce9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#412a56] cursor-pointer"
                   >
                     Usar morado
@@ -888,7 +989,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg bg-[#412a56] px-3 py-1.5 text-xs font-semibold text-white">
                 <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
                 Cambiar icono
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => setDraft({ ...draft, appIconUrl: url }), undefined, 'icon')} />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => { setDraft((prev) => ({ ...prev, appIconUrl: url })); return saveConfig({ appIconUrl: url }); }, undefined, 'icon')} />
               </label>
             </div>
 
@@ -910,12 +1011,12 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg bg-[#1d1822] px-3 py-1.5 text-xs font-semibold text-[#ffb5c0]">
                   <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
                   Cambiar icono
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => setDraft({ ...draft, collaboratorAppIconUrl: url }), undefined, 'collabIcon')} />
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'icon', (url) => { setDraft((prev) => ({ ...prev, collaboratorAppIconUrl: url })); return saveConfig({ collaboratorAppIconUrl: url }); }, undefined, 'collabIcon')} />
                 </label>
                 {draft.collaboratorAppIconUrl && (
                   <button
                     type="button"
-                    onClick={() => setDraft({ ...draft, collaboratorAppIconUrl: '' })}
+                    onClick={() => { setDraft((prev) => ({ ...prev, collaboratorAppIconUrl: '' })); saveConfig({ collaboratorAppIconUrl: '' }); }}
                     className="rounded-lg border border-[#e5dce9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#412a56] cursor-pointer"
                   >
                     Restaurar
@@ -941,7 +1042,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg bg-[#412a56] px-3 py-1.5 text-xs font-semibold text-white">
                 <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
                 Cambiar fondo
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'splash', (url) => setDraft({ ...draft, splashImageUrl: url }), undefined, 'splash')} />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e.target.files?.[0], 'splash', (url) => { setDraft((prev) => ({ ...prev, splashImageUrl: url })); return saveConfig({ splashImageUrl: url }); }, undefined, 'splash')} />
               </label>
             </div>
           </div>
@@ -975,8 +1076,13 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <textarea rows={2} value={draft.vision} onChange={(e) => setDraft({ ...draft, vision: e.target.value })} placeholder="Sin definir aún" className="mt-1 w-full rounded-xl border border-[#e5dce9] px-3 py-2 text-sm" />
           </div>
           <div>
-            <label className="text-xs font-semibold text-[#412a56]">Valores (separados por coma)</label>
-            <input value={draft.values.join(', ')} onChange={(e) => setDraft({ ...draft, values: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} placeholder="Ej: Ética, Empatía, Confianza" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
+            <label className="text-xs font-semibold text-[#412a56]">Valores (separados por coma, puedes ingresar 5 o más)</label>
+            <input
+              value={valuesText}
+              onChange={(e) => setValuesText(e.target.value)}
+              placeholder="Ej: Ética, Empatía, Confianza, Excelencia, Respeto"
+              className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm"
+            />
           </div>
 
           <div className="border-t border-[#e5dce9] pt-4">
@@ -1657,11 +1763,29 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <button
               type="button"
               disabled={saving || !draft.driveScriptUrl}
+              onClick={handlePullDriveFiles}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-4 text-xs font-bold text-[#412a56] cursor-pointer disabled:opacity-50"
+            >
+              <Cloud className="h-4 w-4" />
+              Traer archivos de Drive
+            </button>
+            <button
+              type="button"
+              disabled={saving || !draft.driveScriptUrl}
               onClick={handleSyncDriveNow}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e5dce9] bg-white px-4 text-xs font-semibold text-[#412a56] cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4 text-[#e290a5]" />
               Sincronizar todo ahora
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setShowResetDriveConfirm(true)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e290a5] bg-[#fff0f3] px-4 text-xs font-semibold text-[#412a56] cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Desvincular y limpiar enlaces
             </button>
           </div>
 
@@ -1827,52 +1951,145 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             </div>
 
             {driveItems.length > 0 && (
-              <div className="divide-y divide-[#e5dce9] rounded-2xl border border-[#e5dce9]">
-                {driveItems.map((it) => (
-                  <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {it.category === 'video' ? (
-                        <Film className="h-4 w-4 shrink-0 text-[#e290a5]" />
-                      ) : it.category === 'documento' ? (
-                        <FileText className="h-4 w-4 shrink-0 text-[#e290a5]" />
-                      ) : it.category === 'enlace' ? (
-                        <Link2 className="h-4 w-4 shrink-0 text-[#e290a5]" />
-                      ) : (
-                        <ImageIcon className="h-4 w-4 shrink-0 text-[#e290a5]" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-[#412a56]">{it.title}</p>
-                        <p className="text-[11px] text-[#1d1822]/60">
-                          {it.subfolder || `MULTIMEDIA/${it.category.toUpperCase()}`} · {it.uploadedByName}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={it.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#e5dce9] bg-white px-2.5 py-1 font-semibold text-[#412a56]"
-                      >
-                        Abrir <ExternalLink className="h-3 w-3 text-[#e290a5]" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiRequest(`/api/drive-items/${it.id}`, { method: 'DELETE' });
-                          await refreshDriveItems();
-                        }}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#e5dce9] bg-white text-[#412a56] cursor-pointer"
-                        aria-label="Eliminar"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'todos', label: `Todos (${driveItems.length})` },
+                      { id: 'foto', label: 'Fotos' },
+                      { id: 'video', label: 'Videos' },
+                      { id: 'documento', label: 'Documentos' },
+                      { id: 'enlace', label: 'Enlaces' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setDriveFilter(f.id)}
+                      className={`min-h-[34px] rounded-xl px-3 text-[11px] font-semibold cursor-pointer ${
+                        driveFilter === f.id
+                          ? 'bg-[#412a56] text-white'
+                          : 'border border-[#e5dce9] bg-[#f6f3f8] text-[#412a56]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {driveItems
+                    .filter((it) =>
+                      driveFilter === 'todos'
+                        ? true
+                        : driveFilter === 'foto'
+                          ? it.category === 'foto' || it.category === 'imagen' || it.category === 'tarjeta' || it.category === 'giftcard'
+                          : it.category === driveFilter
+                    )
+                    .map((it) => {
+                      const isPhoto =
+                        it.category === 'foto' ||
+                        it.category === 'imagen' ||
+                        it.category === 'tarjeta' ||
+                        it.category === 'giftcard';
+                      return (
+                        <div
+                          key={it.id}
+                          className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#e5dce9] bg-[#f6f3f8]/50 p-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {isPhoto && it.url ? (
+                              <img
+                                src={it.url}
+                                alt={it.title}
+                                className="h-12 w-12 shrink-0 rounded-xl border border-[#e5dce9] bg-white object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white border border-[#e5dce9]">
+                                {it.category === 'video' ? (
+                                  <Film className="h-5 w-5 text-[#e290a5]" />
+                                ) : it.category === 'documento' ? (
+                                  <FileText className="h-5 w-5 text-[#e290a5]" />
+                                ) : (
+                                  <Link2 className="h-5 w-5 text-[#e290a5]" />
+                                )}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-[#412a56]">{it.title}</p>
+                              <p className="truncate text-[11px] text-[#1d1822]/60">
+                                {it.subfolder || `MULTIMEDIA/${it.category.toUpperCase()}`} · {it.uploadedByName}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={it.driveUrl || it.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#e5dce9] bg-white px-2.5 text-[11px] font-semibold text-[#412a56]"
+                            >
+                              Abrir <ExternalLink className="h-3 w-3 text-[#e290a5]" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiRequest(`/api/drive-items/${it.id}`, { method: 'DELETE' });
+                                await refreshDriveItems();
+                              }}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#e5dce9] bg-white text-[#412a56] cursor-pointer"
+                              aria-label="Eliminar"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
             )}
+
+            {draft.driveScriptUrl && driveItems.length === 0 && (
+              <p className="rounded-2xl bg-[#f6f3f8] px-4 py-3 text-xs text-[#412a56]/80">
+                Aún no hay archivos visibles aquí. Sube algo desde esta pantalla o directamente en tu Google Drive y pulsa <strong>“Traer archivos de Drive”</strong>.
+              </p>
+            )}
           </div>
+
+          {showResetDriveConfirm && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4"
+              role="dialog"
+              aria-modal="true"
+            >
+              <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-[#1d1822] shadow-2xl veso-fade-in">
+                <h4 className="text-base font-bold text-[#412a56]">¿Desvincular y limpiar enlaces?</h4>
+                <p className="text-xs leading-relaxed text-[#1d1822]/80">
+                  Esto borrará la URL antigua de Google Apps Script, todos los enlaces viejos de carpetas y la lista temporal en la app para que puedas volver a vincular tu Drive desde cero. Tus archivos dentro de Google Drive no se eliminan.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setShowResetDriveConfirm(false)}
+                    className="flex-1 min-h-[42px] rounded-xl border border-[#e5dce9] bg-white text-xs font-semibold text-[#412a56] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleResetDrive}
+                    className="flex-1 min-h-[42px] rounded-xl bg-[#412a56] text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                  >
+                    {saving ? 'Limpiando…' : 'Confirmar limpieza'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1916,14 +2133,27 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <input value={editingSpec.scheduleHint} onChange={(e) => setEditingSpec({ ...editingSpec, scheduleHint: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#fff0f3] border border-[#ffb5c0]/70 p-3">
-              <div>
-                <span className="text-xs font-bold text-[#412a56]">Imagen tarjeta digital</span>
-                <p className="text-[11px] text-[#1d1822]/65">
-                  {uploadDims.specCard || 'Optimizada para pantalla de celular'}
-                </p>
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#fff0f3] border border-[#ffb5c0]/70 p-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {editingSpec.cardImageUrl && (
+                  <img
+                    src={editingSpec.cardImageUrl}
+                    alt={editingSpec.name || 'Tarjeta digital'}
+                    className="h-14 w-20 shrink-0 rounded-xl border border-[#ffb5c0] bg-white object-cover"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                )}
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-[#412a56]">Imagen tarjeta digital</span>
+                  <p className="text-[11px] text-[#1d1822]/65">
+                    {uploadDims.specCard || (editingSpec.cardImageUrl ? 'Vista previa cargada' : 'Optimizada para pantalla de celular')}
+                  </p>
+                </div>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#412a56] px-3 py-1.5 text-xs font-semibold text-white">
+              <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#412a56] px-3 py-1.5 text-xs font-semibold text-white">
                 <Upload className="h-3.5 w-3.5 text-[#ffb5c0]" />
                 {editingSpec.cardImageUrl ? 'Cambiar' : 'Subir'}
                 <input

@@ -83,27 +83,27 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, onFinish }
         className="pointer-events-none absolute -right-24 bottom-0 hidden h-80 w-80 rounded-full bg-[#412a56]/10 blur-3xl sm:block"
       />
 
-      {/* Composición integrada: imagen principal + cargando unificados en un lienzo blanco puro */}
-      <div className="relative z-10 flex h-dvh w-full max-w-[440px] flex-col items-center justify-center bg-white">
-        <div className="relative flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden bg-white">
+      {/* Composición integrada edge-to-edge en celular y centrada con proporción limpia en escritorio */}
+      <div className="relative z-10 flex h-dvh w-full flex-col bg-white sm:max-w-[460px] sm:shadow-2xl">
+        <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden bg-white">
           <img
             src={resolvedImageUrl}
             alt="VESO Dermatología Integral — Tu piel en las mejores manos"
-            className="max-h-full w-full object-contain object-bottom"
+            className="h-full w-full object-cover object-top"
             referrerPolicy="no-referrer"
           />
-          {/* Transición blanca inferior casi imperceptible para unir la imagen con el bloque de carga */}
+          {/* Degradado suave blanco en la parte inferior para fundir la imagen con el bloque de carga */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-gradient-to-t from-white to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white via-white/80 to-transparent"
           />
         </div>
 
-        {/* Bloque de carga idéntico al diseño solicitado: spinner radial morado-rosa, "Cargando..." cursiva y barra cápsula morada */}
-        <div className="relative z-10 flex w-full shrink-0 flex-col items-center bg-white px-5 pb-6 pt-3 sm:pb-7">
+        {/* Bloque de carga: spinner radial morado-rosa, "Cargando..." cursiva y barra cápsula morada */}
+        <div className="relative z-10 -mt-3 flex w-full shrink-0 flex-col items-center bg-white px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 sm:pb-6">
           <svg
             viewBox="0 0 64 64"
-            className="h-12 w-12 animate-[spin_1.2s_linear_infinite] sm:h-14 sm:w-14"
+            className="h-11 w-11 animate-[spin_1.2s_linear_infinite] sm:h-12 sm:w-12"
             aria-hidden="true"
           >
             {SPINNER_SPOKES.map((spoke) => (
@@ -121,12 +121,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, onFinish }
             ))}
           </svg>
 
-          <p className="mt-1.5 text-center text-[23px] font-semibold italic leading-tight tracking-tight text-[#412a56] sm:text-2xl">
+          <p className="mt-1 text-center text-[22px] font-semibold italic leading-tight tracking-tight text-[#412a56] sm:text-2xl">
             Cargando...
           </p>
 
           <div
-            className="mt-2.5 h-3.5 w-full overflow-hidden rounded-full border border-[#dfd5e6] bg-white sm:h-4"
+            className="mt-2 h-3.5 w-full overflow-hidden rounded-full border border-[#dfd5e6] bg-white sm:h-4"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}

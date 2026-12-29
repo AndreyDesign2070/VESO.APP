@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Lock, UserPlus, LogIn, QrCode, KeyRound, CheckCircle2 } from 'lucide-react';
+import { X, Lock, UserPlus, LogIn, QrCode, KeyRound, CheckCircle2, MessageCircle } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import { PasswordInput } from './PasswordInput';
 import type { PublicUser, RegistrationFormField, SiteConfig } from '../lib/types';
@@ -32,10 +32,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
 
-  // Update password fields
+  // Forgot-password request fields (Option 1: no sign-in required)
   const [updUser, setUpdUser] = useState('');
   const [updNationalId, setUpdNationalId] = useState('');
-  const [updNewPassword, setUpdNewPassword] = useState('');
+  const [updNote, setUpdNote] = useState('');
+  const [resetSubmitted, setResetSubmitted] = useState(false);
 
   // Registration fields
   const [username, setUsername] = useState('');
@@ -84,31 +85,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setError(null);
     setSuccessMsg(null);
     setLoading(true);
     try {
-      const res = await apiRequest<{ ok: boolean; message: string }>('/api/auth/update-password', {
+      const res = await apiRequest<{ ok: boolean; message: string }>('/api/password-reset/request', {
         method: 'POST',
         retries: 0,
         useETag: false,
         body: JSON.stringify({
           username: updUser.trim(),
           nationalId: updNationalId.trim(),
-          newPassword: updNewPassword,
+          note: updNote.trim() || undefined,
         }),
       });
       setLoginUser(updUser.trim());
-      setLoginPass('');
-      setUpdNewPassword('');
       setUpdNationalId('');
-      setMode('login');
-      setSuccessMsg(res.message || 'Contraseña actualizada correctamente.');
+      setUpdNote('');
+      setResetSubmitted(true);
+      setSuccessMsg(
+        res.message ||
+          'Si los datos coinciden con una cuenta activa, registramos tu solicitud para el equipo de VESO.'
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No pudimos actualizar tu contraseña.');
+      setError(err instanceof Error ? err.message : 'No pudimos enviar tu solicitud.');
     } finally {
       setLoading(false);
     }
@@ -192,7 +195,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <img
               src={config.appIconUrl || '/pwa-192x192.png'}
               alt={config.appName}
-              className="h-12 w-12 rounded-full border-2 border-[#e290a5] object-cover"
+              className="h-16 w-16 sm:h-[72px] sm:w-[72px] rounded-full border-2 border-[#e290a5] object-cover shadow-md"
               referrerPolicy="no-referrer"
             />
             <div>
@@ -210,7 +213,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <img
                 src={config.appIconUrl || '/pwa-192x192.png'}
                 alt={config.appName}
-                className="h-11 w-11 rounded-full object-cover"
+                className="h-13 w-13 rounded-full object-cover"
                 referrerPolicy="no-referrer"
               />
             )}
@@ -220,14 +223,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ? 'Iniciar sesión'
                   : mode === 'register'
                     ? 'Crear cuenta de paciente'
-                    : 'Actualizar contraseña'}
+                    : '¿Olvidaste tu contraseña?'}
               </h2>
               <p className="text-xs text-[#1d1822]/70">
                 {mode === 'login'
                   ? 'Ingresa con tu usuario y contraseña'
                   : mode === 'register'
                     ? config.appName
-                    : 'Verifica tu usuario y número de cédula'}
+                    : 'Solicita una clave temporal verificada con tu cédula'}
               </p>
             </div>
           </div>
@@ -326,70 +329,109 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={() => {
                 setMode('updatePassword');
                 setUpdUser(loginUser);
+                setResetSubmitted(false);
                 setError(null);
                 setSuccessMsg(null);
               }}
               className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[#ffb5c0] bg-[#fff0f3] text-xs font-bold text-[#412a56] hover:bg-[#ffb5c0]/40 cursor-pointer"
             >
               <KeyRound className="h-3.5 w-3.5" />
-              Actualizar contraseña
+              ¿Olvidaste tu contraseña? Solicitar clave temporal
             </button>
           </form>
         ) : mode === 'updatePassword' ? (
-          <form onSubmit={handleUpdatePassword} className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#412a56]">Usuario *</label>
-              <input
-                type="text"
-                required
-                value={updUser}
-                onChange={(e) => setUpdUser(e.target.value)}
-                placeholder="Escribe tu nombre de usuario"
-                className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#e5dce9] bg-white px-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
-              />
+          resetSubmitted ? (
+            <div className="mt-5 space-y-4">
+              <div className="rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] p-4 text-xs leading-relaxed text-[#412a56]">
+                <p className="font-bold">Siguiente paso:</p>
+                <p className="mt-1">
+                  Un <strong>Gerente o Admin</strong> confirmará tu identidad y consentimiento (por WhatsApp o en recepción) y te entregará una clave temporal única tipo <strong>VESO-XXXXXX</strong> válida por <strong>24 horas</strong>. Apenas entres, podrás crear tu contraseña personal definitiva.
+                </p>
+              </div>
+              {config.contactWhatsapp && (
+                <a
+                  href={`https://wa.me/${config.contactWhatsapp.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                    `Hola VESO Integral, solicité una clave temporal para acceder a mi cuenta (@${updUser.trim() || loginUser.trim() || 'mi_usuario'}). Quiero confirmar mi identidad y consentimiento.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#412a56] text-sm font-semibold text-white hover:bg-[#352147]"
+                >
+                  <MessageCircle className="h-4 w-4 text-[#ffb5c0]" />
+                  Confirmar por WhatsApp con VESO
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setResetSubmitted(false);
+                  setError(null);
+                }}
+                className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] text-xs font-semibold text-[#412a56] cursor-pointer"
+              >
+                Volver a iniciar sesión
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#412a56]">Número de cédula *</label>
-              <input
-                type="text"
-                required
-                value={updNationalId}
-                onChange={(e) => setUpdNationalId(e.target.value)}
-                placeholder="Ej: 1712345678"
-                className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#e5dce9] bg-white px-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#412a56]">Nueva contraseña (mín. 6) *</label>
-              <PasswordInput
-                required
-                minLength={6}
-                value={updNewPassword}
-                onChange={(e) => setUpdNewPassword(e.target.value)}
-                placeholder="Ingresa tu nueva contraseña"
-                wrapperClassName="mt-1.5"
-                className="w-full min-h-[46px] rounded-xl border border-[#e5dce9] bg-white pl-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#412a56] text-sm font-semibold text-white hover:bg-[#352147] disabled:opacity-60 cursor-pointer"
-            >
-              <KeyRound className="h-4 w-4 text-[#ffb5c0]" />
-              {loading ? 'Actualizando…' : 'Guardar nueva contraseña'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setError(null);
-              }}
-              className="w-full min-h-[40px] rounded-xl border border-[#e5dce9] text-xs font-semibold text-[#412a56] cursor-pointer"
-            >
-              Volver a iniciar sesión
-            </button>
-          </form>
+          ) : (
+            <form onSubmit={handleRequestPasswordReset} className="mt-5 space-y-4">
+              <p className="rounded-xl border border-[#ffb5c0]/80 bg-[#fff0f3] px-3.5 py-2.5 text-xs leading-relaxed text-[#412a56]">
+                No necesitas iniciar sesión. Ingresa tu <strong>usuario</strong> y tu <strong>cédula</strong>; nuestro equipo confirmará tu consentimiento y te enviará una clave temporal única (<strong>VESO-XXXXXX</strong>) válida por 24 horas.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-[#412a56]">Usuario *</label>
+                <input
+                  type="text"
+                  required
+                  value={updUser}
+                  onChange={(e) => setUpdUser(e.target.value)}
+                  placeholder="Escribe tu nombre de usuario"
+                  className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#e5dce9] bg-white px-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#412a56]">Número de cédula *</label>
+                <input
+                  type="text"
+                  required
+                  value={updNationalId}
+                  onChange={(e) => setUpdNationalId(e.target.value)}
+                  placeholder="Ej: 1712345678"
+                  className="mt-1.5 w-full min-h-[46px] rounded-xl border border-[#e5dce9] bg-white px-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#412a56]">Nota opcional (ej. horario para contacto)</label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={updNote}
+                  onChange={(e) => setUpdNote(e.target.value)}
+                  placeholder="Opcional"
+                  className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#e5dce9] bg-white px-4 text-sm text-[#1d1822] focus:border-[#412a56] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#412a56] text-sm font-semibold text-white hover:bg-[#352147] disabled:opacity-60 cursor-pointer"
+              >
+                <KeyRound className="h-4 w-4 text-[#ffb5c0]" />
+                {loading ? 'Enviando solicitud…' : 'Solicitar clave temporal'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                  setSuccessMsg(null);
+                }}
+                className="w-full min-h-[40px] rounded-xl border border-[#e5dce9] text-xs font-semibold text-[#412a56] cursor-pointer"
+              >
+                Volver a iniciar sesión
+              </button>
+            </form>
+          )
         ) : (
           <form onSubmit={handleRegister} className="mt-5 space-y-3.5">
             <div>

@@ -759,9 +759,22 @@ export async function handleVesoApiRequest<T>(
     try {
       const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
       const profile = await loadOrCreateUserProfile(cred.user, { username });
+      if (profile.mustChangePassword && profile.tempPasswordExpiresAt) {
+        const expMs = Date.parse(profile.tempPasswordExpiresAt);
+        if (Number.isFinite(expMs) && Date.now() > expMs) {
+          await signOut(firebaseAuth).catch(() => undefined);
+          cachedUserProfile = null;
+          throw new Error(
+            'Tu clave temporal venció (más de 24 horas). Envía una nueva solicitud desde "¿Olvidaste tu contraseña?".'
+          );
+        }
+      }
       const token = await cred.user.getIdToken();
       return { token, user: profile } as T;
     } catch (err) {
+      if (err instanceof Error && /clave temporal venció/i.test(err.message)) {
+        throw err;
+      }
       throw new Error(mapFirebaseAuthError(err));
     }
   }
@@ -817,7 +830,11 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname === '/api/auth/update-password' && method === 'POST') {
     const fbUser = firebaseAuth.currentUser;
-    if (!fbUser) throw new Error('Debes iniciar sesión para cambiar tu contraseña.');
+    if (!fbUser) {
+      throw new Error(
+        'Por seguridad de Firebase Authentication, no es posible cambiar la contraseña sin haber iniciado sesión (solo con usuario y cédula). Si olvidaste tu clave, solicita a un administrador restablecerla en Firebase Console → Authentication.'
+      );
+    }
     const newPassword = String(body.newPassword || '').trim();
     if (newPassword.length < 6) {
       throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
@@ -831,15 +848,50 @@ export async function handleVesoApiRequest<T>(
       }
       throw new Error(mapFirebaseAuthError(err));
     }
+    // Firebase Auth rotates the ID token on password change; refresh before writing to Firestore.
+    await fbUser.getIdToken(true).catch(() => undefined);
     const now = nowIso();
-    await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
-      mustChangePassword: false,
-      updatedAt: now,
-    });
-    const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
-    const user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
+    let user: PublicUser;
+    try {
+      await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
+        mustChangePassword: false,
+        tempPasswordIssuedAt: null,
+        tempPasswordExpiresAt: null,
+        updatedAt: now,
+      });
+      const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
+      user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
+    } catch (err) {
+      // Retry once after an explicit token reload if rules saw a stale token during rotation.
+      const msg = err instanceof Error ? err.message : '';
+      if (/permission/i.test(msg)) {
+        await fbUser.getIdToken(true).catch(() => undefined);
+        try {
+          await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
+            mustChangePassword: false,
+            tempPasswordIssuedAt: null,
+            tempPasswordExpiresAt: null,
+            updatedAt: now,
+          });
+          const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
+          user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
+        } catch (retryErr) {
+          console.warn('[VESO update-password metadata]', retryErr);
+          const fallback = await loadOrCreateUserProfile(fbUser);
+          user = {
+            ...fallback,
+            mustChangePassword: false,
+            tempPasswordIssuedAt: null,
+            tempPasswordExpiresAt: null,
+            updatedAt: now,
+          };
+        }
+      } else {
+        throw err;
+      }
+    }
     cachedUserProfile = user;
-    await logAudit(user, 'cambio_password', 'user', user.id, `Contraseña actualizada por ${user.username}`);
+    await logAudit(user, 'cambio_password', 'user', user.id, `Contraseña actualizada por ${user.username}`).catch(() => undefined);
     return { ok: true, user } as T;
   }
 
@@ -895,6 +947,9 @@ export async function handleVesoApiRequest<T>(
     const driveTarget = mapMediaPurposeToDriveTarget(purpose);
     const driveCfg = await fetchDriveConfig();
     const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    const inlineRenderable =
+      (purpose === 'giftcard' || purpose === 'card' || purpose === 'logo' || purpose === 'splash' || purpose === 'icon') &&
+      dataUrl.length <= 450000;
     if (driveTarget && validateDriveScriptUrl(scriptUrl)) {
       const uploadRes = await callAppsScript(scriptUrl, {
         action: 'upload_file',
@@ -904,16 +959,18 @@ export async function handleVesoApiRequest<T>(
         base64Data,
         replaceByName: purpose === 'logo' || purpose === 'profile',
       });
-      const finalUrl = driveFileToImageUrl(uploadRes.fileId, uploadRes.url);
+      const driveImgUrl = driveFileToImageUrl(uploadRes.fileId, uploadRes.url);
       return {
         id: uploadRes.fileId || makeId('drv'),
-        url: finalUrl,
+        url: inlineRenderable ? dataUrl : driveImgUrl,
+        driveFileId: uploadRes.fileId || null,
+        driveUrl: uploadRes.url || driveImgUrl,
         sizeBytes: Math.round((base64Data.length * 3) / 4),
       } as T;
     }
 
-    if (purpose === 'logo') {
-      throw new Error('Vincula primero Google Drive (Apps Script) para guardar logos de colaboradores en la carpeta COLABORADORES.');
+    if (purpose === 'logo' && dataUrl.length > 450000) {
+      throw new Error('Vincula primero Google Drive (Apps Script) o usa una imagen más liviana para el logo del colaborador.');
     }
 
     if (dataUrl.length > 470000) {
@@ -1136,6 +1193,82 @@ export async function handleVesoApiRequest<T>(
     return { code: VESO_APPS_SCRIPT_CODE } as T;
   }
 
+  const syncDriveFilesFromScript = async (scriptUrl: string): Promise<{ importedCount: number; items: DriveLinkItem[] }> => {
+    const remote = await callAppsScript(scriptUrl, { action: 'list_files' }, 30000);
+    const remoteFiles = Array.isArray(remote.files) ? remote.files : [];
+    const existingSnap = await getDocs(query(collection(firestoreDb, 'driveItems'), limit(300)));
+    const existingDocs = existingSnap.docs.map((d) => ({
+      docId: d.id,
+      data: d.data() as DriveLinkItem & { deletedAt?: string | null },
+    }));
+
+    const byFileId = new Map<string, { docId: string; data: DriveLinkItem & { deletedAt?: string | null } }>();
+    const byLinkUrl = new Map<string, { docId: string; data: DriveLinkItem & { deletedAt?: string | null } }>();
+    existingDocs.forEach((row) => {
+      if (row.data.driveFileId) byFileId.set(row.data.driveFileId, row);
+      if (row.data.category === 'enlace' && row.data.url) byLinkUrl.set(row.data.url, row);
+    });
+
+    const seenFileIds = new Set<string>();
+    const resultItems: DriveLinkItem[] = [];
+    let importedCount = 0;
+
+    for (const rf of remoteFiles) {
+      if (rf.fileId) seenFileIds.add(rf.fileId);
+      const displayUrl =
+        rf.category === 'foto' && rf.fileId
+          ? driveFileToImageUrl(rf.fileId, rf.driveUrl || rf.url)
+          : rf.url || rf.driveUrl || '';
+
+      const existingMatch =
+        (rf.fileId ? byFileId.get(rf.fileId) : undefined) ||
+        (rf.category === 'enlace' && rf.url ? byLinkUrl.get(rf.url) : undefined);
+
+      if (existingMatch) {
+        const updated: DriveLinkItem & { deletedAt?: string | null } = {
+          ...existingMatch.data,
+          category: rf.category || existingMatch.data.category,
+          title: rf.title || existingMatch.data.title,
+          url: displayUrl || existingMatch.data.url,
+          driveFileId: rf.fileId || existingMatch.data.driveFileId || null,
+          driveUrl: rf.driveUrl || existingMatch.data.driveUrl || null,
+          subfolder: rf.subfolder || existingMatch.data.subfolder,
+          deletedAt: null,
+        };
+        await setDoc(doc(firestoreDb, 'driveItems', existingMatch.docId), updated);
+        resultItems.push(updated);
+      } else {
+        const id = makeId('drv');
+        const created: DriveLinkItem & { deletedAt?: string | null } = {
+          id,
+          category: rf.category || 'documento',
+          title: String(rf.title || rf.filename || 'Archivo de Drive').slice(0, 200),
+          url: displayUrl,
+          driveFileId: rf.fileId || null,
+          driveUrl: rf.driveUrl || rf.url || null,
+          subfolder: rf.subfolder || 'MULTIMEDIA',
+          uploadedByName: rf.uploadedByName || 'Google Drive',
+          createdAt: rf.updatedAt || nowIso(),
+          deletedAt: null,
+        };
+        await setDoc(doc(firestoreDb, 'driveItems', id), created);
+        resultItems.push(created);
+        importedCount += 1;
+      }
+    }
+
+    // Remove stale Drive-backed items whose file no longer exists in Drive (keep local-only manual links without driveFileId)
+    for (const row of existingDocs) {
+      if (row.data.driveFileId && !seenFileIds.has(row.data.driveFileId)) {
+        await deleteDoc(doc(firestoreDb, 'driveItems', row.docId)).catch(() => undefined);
+      } else if (!row.data.driveFileId && !row.data.deletedAt) {
+        resultItems.push(row.data);
+      }
+    }
+
+    return { importedCount, items: resultItems };
+  };
+
   if (pathname === '/api/drive/connect' && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
@@ -1155,45 +1288,165 @@ export async function handleVesoApiRequest<T>(
       updatedAt: nowIso(),
     };
     await setDoc(doc(firestoreDb, 'config', 'drive'), nextDrive);
-    return { ok: true, folderIds: result.folderIds || {}, urls: result.urls || {} } as T;
+    let importedCount = 0;
+    try {
+      const scanned = await syncDriveFilesFromScript(scriptUrl);
+      importedCount = scanned.importedCount;
+    } catch {
+      // Non-blocking if user is connecting an older Apps Script version before updating it
+    }
+    const defaults = buildDefaultSiteConfig();
+    const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site')).catch(() => null);
+    const siteData = siteSnap && siteSnap.exists() ? (siteSnap.data() as SiteConfig) : defaults;
+    return {
+      ok: true,
+      folderIds: result.folderIds || {},
+      urls: result.urls || {},
+      importedCount,
+      config: { ...defaults, ...siteData, ...nextDrive },
+    } as T;
+  }
+
+  if (pathname === '/api/drive/reset' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const existing = (await fetchDriveConfig()) || {};
+    const cleanDrive = {
+      driveOwnerEmail: String(existing.driveOwnerEmail || 'vesodermat.app@gmail.com'),
+      driveScriptUrl: '',
+      driveRootFolderId: null,
+      driveUsersFolderId: null,
+      drivePatientsPhotosFolderId: null,
+      driveTrackingFolderId: null,
+      driveGiftCardFolderId: null,
+      drivePresentationFolderId: null,
+      driveCollaboratorsFolderId: null,
+      driveMultimediaFolderId: null,
+      drivePatientsSheetId: null,
+      driveTrackingSheetId: null,
+      driveFolderUrls: {},
+      driveLastSyncAt: null,
+      driveLastSyncError: null,
+      updatedAt: nowIso(),
+    };
+    await setDoc(doc(firestoreDb, 'config', 'drive'), cleanDrive);
+    const itemsSnap = await getDocs(query(collection(firestoreDb, 'driveItems'), limit(300)));
+    for (const d of itemsSnap.docs) {
+      await deleteDoc(doc(firestoreDb, 'driveItems', d.id)).catch(() => undefined);
+    }
+    const defaults = buildDefaultSiteConfig();
+    const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site')).catch(() => null);
+    const siteData = siteSnap && siteSnap.exists() ? (siteSnap.data() as SiteConfig) : defaults;
+    await logAudit(me, 'reiniciar_drive', 'config', 'drive', 'Vínculos y archivos antiguos de Google Drive limpiados para nueva vinculación.');
+    return {
+      ok: true,
+      deletedItems: itemsSnap.size,
+      config: { ...defaults, ...siteData, ...cleanDrive },
+    } as T;
+  }
+
+  if (pathname === '/api/drive/sync-files' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (!validateDriveScriptUrl(scriptUrl)) {
+      throw new Error('Vincula primero Google Drive (Apps Script).');
+    }
+    const scanned = await syncDriveFilesFromScript(scriptUrl);
+    await saveDriveSyncState(true);
+    return {
+      ok: true,
+      importedCount: scanned.importedCount,
+      totalCount: scanned.items.length,
+      items: scanned.items,
+      driveLastSyncAt: nowIso(),
+    } as T;
   }
 
   if (pathname === '/api/drive/sync-now' && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    const driveCfg = await fetchDriveConfig();
+    const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    if (!validateDriveScriptUrl(scriptUrl)) {
+      throw new Error('Primero vincula la URL de Google Apps Script en Configuración → Drive.');
+    }
     const usersSnap = await getDocs(query(collection(firestoreDb, 'users'), limit(150)));
     const logsSnap = await getDocs(query(collection(firestoreDb, 'treatmentLogs'), limit(150)));
-    let syncedPatients = 0;
-    let syncedLogs = 0;
+    let patientsSynced = 0;
+    let trackingSynced = 0;
     for (const d of usersSnap.docs) {
       const ok = await syncPatientRowToDrive(d.data() as PublicUser);
-      if (ok) syncedPatients += 1;
+      if (ok) patientsSynced += 1;
     }
     for (const d of logsSnap.docs) {
       const ok = await syncTrackingRowToDrive(d.data() as TreatmentProgressEntry);
-      if (ok) syncedLogs += 1;
+      if (ok) trackingSynced += 1;
     }
-    return { ok: true, syncedPatients, syncedLogs } as T;
+    let filesSynced = 0;
+    try {
+      const scanned = await syncDriveFilesFromScript(scriptUrl);
+      filesSynced = scanned.items.length;
+    } catch {
+      filesSynced = 0;
+    }
+    await saveDriveSyncState(true);
+    return {
+      ok: true,
+      patientsSynced,
+      trackingSynced,
+      filesSynced,
+      driveLastSyncAt: nowIso(),
+    } as T;
   }
 
   if (pathname === '/api/drive/collaborator-logo' && method === 'POST') {
     const driveCfg = await fetchDriveConfig();
     const scriptUrl = String(driveCfg?.driveScriptUrl || '');
-    if (!validateDriveScriptUrl(scriptUrl)) {
-      throw new Error('Vincula primero Google Drive (Apps Script) para guardar logos en COLABORADORES.');
+    const rawDataUrl = String(body.dataUrl || '');
+    let mimeType = String(body.mimeType || 'image/webp');
+    let base64Data = String(body.base64Data || '');
+    if (rawDataUrl) {
+      const m = rawDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        mimeType = m[1];
+        base64Data = m[2];
+      }
     }
-    const dataUrl = String(body.dataUrl || '');
-    const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-    if (!m) throw new Error('Imagen inválida.');
-    const res = await callAppsScript(scriptUrl, {
-      action: 'upload_file',
-      target: 'colaboradores',
-      filename: sanitizeDriveFilename(String(body.filename || 'logo.webp'), '.webp'),
-      mimeType: m[1],
-      base64Data: m[2],
-      replaceByName: true,
-    });
-    return { ok: true, fileId: res.fileId, url: driveFileToImageUrl(res.fileId, res.url) } as T;
+    if (!base64Data) throw new Error('Imagen inválida.');
+    const reconstructedDataUrl = rawDataUrl || `data:${mimeType};base64,${base64Data}`;
+    const filename = sanitizeDriveFilename(
+      String(body.filename || `${body.collaboratorName || 'logo'}.webp`),
+      '.webp'
+    );
+    let driveFileId: string | undefined;
+    let driveUrl: string | undefined;
+    if (validateDriveScriptUrl(scriptUrl)) {
+      const res = await callAppsScript(scriptUrl, {
+        action: 'upload_file',
+        target: 'colaboradores',
+        filename,
+        mimeType,
+        base64Data,
+        replaceByName: true,
+      });
+      driveFileId = res.fileId;
+      driveUrl = res.url || driveFileToImageUrl(res.fileId, res.url);
+    } else if (reconstructedDataUrl.length > 450000) {
+      throw new Error('Vincula primero Google Drive (Apps Script) para guardar logos grandes en COLABORADORES.');
+    }
+    const displayUrl =
+      reconstructedDataUrl.length <= 450000
+        ? reconstructedDataUrl
+        : driveFileToImageUrl(driveFileId, driveUrl);
+    return {
+      ok: true,
+      fileId: driveFileId,
+      driveUrl: driveUrl || null,
+      url: displayUrl,
+      logoUrl: displayUrl,
+    } as T;
   }
 
   if (pathname === '/api/drive/multimedia' && method === 'POST') {
@@ -1204,25 +1457,48 @@ export async function handleVesoApiRequest<T>(
     if (!validateDriveScriptUrl(scriptUrl)) {
       throw new Error('Vincula primero Google Drive (Apps Script).');
     }
-    const target = (String(body.target || 'multimedia_fotos') as DriveUploadTarget);
-    const dataUrl = String(body.dataUrl || '');
-    const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-    if (!m) throw new Error('Archivo inválido.');
+    const rawCategory = String(body.category || '').toLowerCase();
+    const target: DriveUploadTarget = body.target
+      ? (String(body.target) as DriveUploadTarget)
+      : rawCategory === 'video'
+        ? 'multimedia_videos'
+        : rawCategory === 'documento'
+          ? 'multimedia_documentos'
+          : 'multimedia_fotos';
+    const rawDataUrl = String(body.dataUrl || '');
+    let mimeType = String(body.mimeType || 'application/octet-stream');
+    let base64Data = String(body.base64Data || '');
+    if (rawDataUrl) {
+      const m = rawDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        mimeType = m[1];
+        base64Data = m[2];
+      }
+    }
+    if (!base64Data) throw new Error('Archivo inválido.');
     const res = await callAppsScript(scriptUrl, {
       action: 'upload_file',
       target,
       filename: sanitizeDriveFilename(String(body.filename || 'archivo')),
-      mimeType: m[1],
-      base64Data: m[2],
+      mimeType,
+      base64Data,
     });
+    const itemCategory =
+      target === 'multimedia_videos' ? 'video' : target === 'multimedia_documentos' ? 'documento' : 'foto';
+    const subfolderLabel =
+      target === 'multimedia_videos'
+        ? 'MULTIMEDIA/VIDEOS'
+        : target === 'multimedia_documentos'
+          ? 'MULTIMEDIA/DOCUMENTOS'
+          : 'MULTIMEDIA/FOTOS';
     const item: DriveLinkItem = {
       id: makeId('drv'),
-      category: target === 'multimedia_videos' ? 'video' : target === 'multimedia_documentos' ? 'documento' : 'foto',
+      category: itemCategory,
       title: String(body.title || body.filename || 'Archivo'),
-      url: driveFileToImageUrl(res.fileId, res.url),
+      url: itemCategory === 'foto' ? driveFileToImageUrl(res.fileId, res.url) : (res.url || driveFileToImageUrl(res.fileId, res.url)),
       driveFileId: res.fileId || null,
       driveUrl: res.url || null,
-      subfolder: target,
+      subfolder: subfolderLabel,
       uploadedByName: me.fullName,
       createdAt: nowIso(),
     };
@@ -1231,8 +1507,11 @@ export async function handleVesoApiRequest<T>(
   }
 
   if (pathname === '/api/drive-items' && method === 'GET') {
-    const snap = await getDocs(query(collection(firestoreDb, 'driveItems'), limit(100)));
-    const items = snap.docs.map((d) => d.data() as DriveLinkItem & { deletedAt?: string | null }).filter((i) => !i.deletedAt);
+    const snap = await getDocs(query(collection(firestoreDb, 'driveItems'), limit(300)));
+    const items = snap.docs
+      .map((d) => d.data() as DriveLinkItem & { deletedAt?: string | null })
+      .filter((i) => !i.deletedAt)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     return { items } as T;
   }
 
@@ -1350,7 +1629,7 @@ export async function handleVesoApiRequest<T>(
       }
       return { item: pub } as T;
     }
-    if (pathname.startsWith('/api/collaborators/') && method === 'PUT') {
+    if (pathname.startsWith('/api/collaborators/') && (method === 'PUT' || method === 'PATCH')) {
       const id = pathname.split('/')[3];
       const accessCode = typeof body.accessCode === 'string' ? body.accessCode.trim() : '';
       const updates: Record<string, unknown> = { ...body };
@@ -1808,6 +2087,13 @@ export async function handleVesoApiRequest<T>(
       byUserName: me.fullName,
       at: now.toISOString(),
     };
+    let fallbackImg = '';
+    if (!body.imageUrl) {
+      const siteSnap = await getDoc(doc(firestoreDb, 'config', 'site')).catch(() => null);
+      if (siteSnap?.exists()) {
+        fallbackImg = String((siteSnap.data() as { giftCardImageUrl?: string }).giftCardImageUrl || '');
+      }
+    }
     const card: GiftCardRecord & { updatedAt: string; deletedAt: string | null } = {
       id,
       code,
@@ -1819,7 +2105,7 @@ export async function handleVesoApiRequest<T>(
       status: 'activa',
       balanceUsd,
       points,
-      imageUrl: String(body.imageUrl || ''),
+      imageUrl: String(body.imageUrl || (fallbackImg.length <= 450000 ? fallbackImg : '')),
       note: String(body.note || ''),
       expiresAt,
       createdAt: now.toISOString(),
@@ -1879,7 +2165,7 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname === '/api/gift-card-requests' && method === 'GET') {
     const me = await getCurrentProfile();
-    if (!me) return { data: [] } as T;
+    if (!me) return { items: [], data: [], isFirstTime: false } as T;
     const colRef = collection(firestoreDb, 'giftCardRequests');
     const q = isManagerRole(me.role)
       ? query(colRef, limit(100))
@@ -1888,12 +2174,37 @@ export async function handleVesoApiRequest<T>(
     const data = snap.docs
       .map((d) => d.data() as GiftCardRequest)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { data } as T;
+    // Compute isFirstTime for current user
+    let isFirstTime = !me.isVip;
+    if (isFirstTime) {
+      const myGcSnap = await getDocs(query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', me.id), limit(5))).catch(() => null);
+      if (myGcSnap && !myGcSnap.empty) {
+        isFirstTime = !myGcSnap.docs.some((d) => {
+          const gc = d.data() as GiftCardRecord;
+          return !gc.deletedAt && gc.cardType === 'vip';
+        });
+      }
+    }
+    return { items: data, data, isFirstTime } as T;
   }
 
   if (pathname === '/api/gift-card-requests' && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me) throw new Error('Inicia sesión para solicitar una Gift Card.');
+    // Compute isFirstTime & bonusPoints server-side (ignore untrusted client values)
+    const isRecharge = body.requestType === 'recarga' && Boolean(body.giftCardId);
+    let isFirstTime = false;
+    if (!isRecharge) {
+      const myGcSnap = await getDocs(query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', me.id), limit(10))).catch(() => null);
+      const hasVipCard = Boolean(
+        myGcSnap?.docs.some((d) => {
+          const gc = d.data() as GiftCardRecord;
+          return !gc.deletedAt && gc.cardType === 'vip';
+        })
+      );
+      isFirstTime = !hasVipCard;
+    }
+    const serverBonusPoints = isFirstTime ? 25 : 0;
     const id = makeId('gcr');
     const reqDoc: GiftCardRequest = {
       id,
@@ -1902,15 +2213,15 @@ export async function handleVesoApiRequest<T>(
       fullName: String(body.fullName || me.fullName),
       nationalId: String(body.nationalId || me.nationalId || ''),
       amountUsd: Math.max(1, Number(body.amountUsd || 0)),
-      isFirstTime: Boolean(body.isFirstTime),
-      bonusPoints: Number(body.bonusPoints || 0),
+      isFirstTime,
+      bonusPoints: serverBonusPoints,
       status: 'pendiente',
       createdAt: nowIso(),
       resolvedAt: null,
       resolvedByUserId: null,
       resolvedByName: null,
       note: String(body.note || ''),
-      requestType: body.requestType === 'recarga' ? 'recarga' : 'nueva',
+      requestType: isRecharge ? 'recarga' : 'nueva',
       giftCardId: body.giftCardId || null,
       paymentBank: String(body.paymentBank || ''),
       paymentReceipt: String(body.paymentReceipt || ''),
@@ -1934,7 +2245,9 @@ export async function handleVesoApiRequest<T>(
     const snap = await getDoc(reqRef);
     if (!snap.exists()) throw new Error('Solicitud no encontrada.');
     const r = snap.data() as GiftCardRequest;
-    const status = body.decision === 'aprobar' || body.status === 'aprobada' ? 'aprobada' : 'rechazada';
+    const isApprove =
+      body.action === 'aprobar' || body.decision === 'aprobar' || body.status === 'aprobada';
+    const status = isApprove ? 'aprobada' : 'rechazada';
     await updateDoc(reqRef, {
       status,
       resolvedAt: nowIso(),
@@ -1943,13 +2256,14 @@ export async function handleVesoApiRequest<T>(
       note: String(body.note || r.note || ''),
     });
     if (status === 'aprobada') {
+      const bonusPts = Math.max(0, Math.round(Number(r.bonusPoints || 0)));
       if (r.requestType === 'recarga' && r.giftCardId) {
         await handleVesoApiRequest(`/api/gift-cards/${r.giftCardId}/mutate`, {
           method: 'POST',
           body: JSON.stringify({
             balanceDelta: r.amountUsd,
-            pointsDelta: r.bonusPoints || 0,
-            note: 'Recarga aprobada',
+            pointsDelta: bonusPts,
+            note: 'Recarga confirmada',
           }),
         });
       } else {
@@ -1960,10 +2274,22 @@ export async function handleVesoApiRequest<T>(
             ownerName: r.fullName,
             cardType: 'vip',
             balanceUsd: r.amountUsd,
-            points: r.bonusPoints || 0,
-            note: 'Solicitud aprobada',
+            points: bonusPts,
+            note: 'Solicitud confirmada',
           }),
         });
+      }
+      if (bonusPts > 0 && r.requesterUserId) {
+        const uRef = doc(firestoreDb, 'users', r.requesterUserId);
+        const uSnap = await getDoc(uRef).catch(() => null);
+        if (uSnap?.exists()) {
+          const uData = uSnap.data() as PublicUser;
+          await updateDoc(uRef, {
+            points: Math.max(0, Number(uData.points || 0) + bonusPts),
+            isVip: true,
+            updatedAt: nowIso(),
+          }).catch(() => undefined);
+        }
       }
     }
     return { ok: true } as T;
@@ -1985,6 +2311,13 @@ export async function handleVesoApiRequest<T>(
     }
     const expired =
       card.expiresAt && new Date(card.expiresAt).getTime() < Date.now() && card.status === 'activa';
+    let siteGiftCardImg = '';
+    if (!card.imageUrl) {
+      const sSnap = await getDoc(doc(firestoreDb, 'config', 'site')).catch(() => null);
+      if (sSnap?.exists()) {
+        siteGiftCardImg = String((sSnap.data() as { giftCardImageUrl?: string }).giftCardImageUrl || '');
+      }
+    }
     return {
       giftCard: {
         id: card.id,
@@ -1998,7 +2331,7 @@ export async function handleVesoApiRequest<T>(
         balanceUsd: card.balanceUsd,
         expiresAt: card.expiresAt,
         note: card.note,
-        imageUrl: card.imageUrl,
+        imageUrl: card.imageUrl || siteGiftCardImg,
       },
       patient: patient
         ? {
@@ -2223,19 +2556,48 @@ export async function handleVesoApiRequest<T>(
       });
     }
 
-    // Acreditar puntos al paciente si el staff marcó completada inmediatamente
-    if (isStaffOp && initialStatus === 'completada' && pointsEarned > 0 && patientUserId && patientUserId !== me.id) {
-      const pRef = doc(firestoreDb, 'users', patientUserId);
-      const pSnap = await getDoc(pRef).catch(() => null);
-      if (pSnap?.exists()) {
-        const pData = pSnap.data() as PublicUser;
-        if (pData.role === 'paciente') {
-          await updateDoc(pRef, {
-            points: Math.max(0, Number(pData.points || 0) + pointsEarned),
-            updatedAt: nowIso(),
-          }).catch(() => undefined);
-          await updateDoc(doc(firestoreDb, 'bookings', id), { pointsAwardedDone: true, updatedAt: nowIso() }).catch(() => undefined);
+    // Acreditar puntos al paciente Y a su Gift Card al confirmar o completar inmediatamente
+    if (isStaffOp && (initialStatus === 'confirmada' || initialStatus === 'completada') && pointsEarned > 0 && patientUserId) {
+      let credited = false;
+      if (patientUserId !== me.id) {
+        const pRef = doc(firestoreDb, 'users', patientUserId);
+        const pSnap = await getDoc(pRef).catch(() => null);
+        if (pSnap?.exists()) {
+          const pData = pSnap.data() as PublicUser;
+          if (pData.role === 'paciente') {
+            await updateDoc(pRef, {
+              points: Math.max(0, Number(pData.points || 0) + pointsEarned),
+              updatedAt: nowIso(),
+            }).catch(() => undefined);
+            credited = true;
+          }
         }
+      }
+      // Sumar puntos también a la Gift Card vinculada o activa del paciente
+      let targetGcId = giftCardId;
+      if (!targetGcId && patientUserId) {
+        const gcQ = await getDocs(
+          query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', patientUserId), limit(10))
+        ).catch(() => null);
+        const activeGc = gcQ?.docs
+          .map((d) => d.data() as GiftCardRecord)
+          .find((gc) => !gc.deletedAt && gc.status === 'activa');
+        if (activeGc) targetGcId = activeGc.id;
+      }
+      if (targetGcId) {
+        await handleVesoApiRequest(`/api/gift-cards/${targetGcId}/mutate`, {
+          method: 'POST',
+          body: JSON.stringify({
+            balanceDelta: 0,
+            pointsDelta: pointsEarned,
+            note: `Puntos por ${source === 'walkin' ? 'servicio' : 'reservación'} confirmada (${id})`,
+          }),
+        }).catch(() => undefined);
+        credited = true;
+      }
+      if (credited) {
+        booking.pointsAwardedDone = true;
+        await updateDoc(doc(firestoreDb, 'bookings', id), { pointsAwardedDone: true, updatedAt: nowIso() }).catch(() => undefined);
       }
     }
 
@@ -2338,18 +2700,45 @@ export async function handleVesoApiRequest<T>(
 
     if (isOperationalRole(me.role)) {
       const updates: Record<string, unknown> = { status: nextStatus, updatedAt: now };
-      if (nextStatus === 'completada' && !b.pointsAwardedDone && b.pointsEarned > 0 && b.patientUserId) {
-        const pRef = doc(firestoreDb, 'users', b.patientUserId);
-        const pSnap = await getDoc(pRef).catch(() => null);
-        if (pSnap?.exists()) {
-          const pData = pSnap.data() as PublicUser;
-          if (pData.role === 'paciente') {
-            await updateDoc(pRef, {
-              points: Math.max(0, Number(pData.points || 0) + b.pointsEarned),
-              updatedAt: now,
-            }).catch(() => undefined);
-            updates.pointsAwardedDone = true;
+      if ((nextStatus === 'confirmada' || nextStatus === 'completada') && !b.pointsAwardedDone && b.pointsEarned > 0) {
+        let credited = false;
+        if (b.patientUserId) {
+          const pRef = doc(firestoreDb, 'users', b.patientUserId);
+          const pSnap = await getDoc(pRef).catch(() => null);
+          if (pSnap?.exists()) {
+            const pData = pSnap.data() as PublicUser;
+            if (pData.role === 'paciente') {
+              await updateDoc(pRef, {
+                points: Math.max(0, Number(pData.points || 0) + b.pointsEarned),
+                updatedAt: now,
+              }).catch(() => undefined);
+              credited = true;
+            }
           }
+        }
+        let targetGcId = b.giftCardId || null;
+        if (!targetGcId && b.patientUserId) {
+          const gcQ = await getDocs(
+            query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', b.patientUserId), limit(10))
+          ).catch(() => null);
+          const activeGc = gcQ?.docs
+            .map((d) => d.data() as GiftCardRecord)
+            .find((gc) => !gc.deletedAt && gc.status === 'activa');
+          if (activeGc) targetGcId = activeGc.id;
+        }
+        if (targetGcId) {
+          await handleVesoApiRequest(`/api/gift-cards/${targetGcId}/mutate`, {
+            method: 'POST',
+            body: JSON.stringify({
+              balanceDelta: 0,
+              pointsDelta: b.pointsEarned,
+              note: `Puntos por reservación confirmada (${id})`,
+            }),
+          }).catch(() => undefined);
+          credited = true;
+        }
+        if (credited) {
+          updates.pointsAwardedDone = true;
         }
       }
       await updateDoc(bRef, updates);

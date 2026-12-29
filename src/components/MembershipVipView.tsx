@@ -773,7 +773,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#412a56] px-3.5 text-xs font-semibold text-white cursor-pointer"
                         >
                           <Check className="h-3.5 w-3.5 text-[#ffb5c0]" />
-                          Aprobar
+                          Confirmar
                         </button>
                         <button
                           type="button"
@@ -1228,12 +1228,18 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   }`}
                 >
                   {partner.logoUrl ? (
-                    <img
-                      src={partner.logoUrl}
-                      alt={partner.name}
-                      className="h-12 w-12 shrink-0 rounded-2xl object-cover"
-                      referrerPolicy="no-referrer"
-                    />
+                    <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#412a56] text-sm font-bold text-white">
+                      {partner.name.slice(0, 2).toUpperCase()}
+                      <img
+                        src={partner.logoUrl}
+                        alt={partner.name}
+                        className="absolute inset-0 h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    </span>
                   ) : (
                     <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-sm font-bold text-white">
                       {partner.name.slice(0, 2).toUpperCase()}

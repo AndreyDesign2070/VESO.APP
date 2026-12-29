@@ -1,13 +1,13 @@
 {
   "id": "/escaner",
   "name": "VESO Colaborador",
-  "short_name": "VESO Aliado",
+  "short_name": "VESO QR",
   "description": "Acceso exclusivo de colaboradores aliados para escanear Gift Cards VIP y gestionar puntos VESO.",
   "start_url": "/escaner",
   "scope": "/escaner",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#412a56",
+  "theme_color": "#1d1822",
   "background_color": "#412a56",
   "lang": "es",
   "icons": [

@@ -40,7 +40,13 @@ import {
   subscribeVesoLiveUpdates,
   waitForActiveRegistration,
 } from './lib/vesoFirebaseBackend';
-import { applyDynamicManifest, registerVesoServiceWorker, useOnlineStatus } from './lib/pwa';
+import {
+  applyDynamicManifest,
+  readCachedMediaConfig,
+  registerVesoServiceWorker,
+  saveCachedMediaConfig,
+  useOnlineStatus,
+} from './lib/pwa';
 import { showSystemNotification } from './lib/sound';
 import { syncPushSubscriptionSilently } from './lib/push';
 import { SplashScreen } from './components/SplashScreen';
@@ -122,20 +128,60 @@ export default function App() {
   const isScannerRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/escaner');
   const isOnline = useOnlineStatus();
 
-  const [showSplash, setShowSplash] = useState(!isScannerRoute);
+  const [showSplash, setShowSplash] = useState(() => {
+    if (isScannerRoute || typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem('veso_splash_seen') !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [scannerMode, setScannerMode] = useState(isScannerRoute);
   const [bootstrap, setBootstrap] = useState<PublicBootstrap | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
 
   const [user, setUser] = useState<PublicUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [cachedMedia] = useState(() => readCachedMediaConfig());
   const [autoOpenInstall, setAutoOpenInstall] = useState(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('instalar') === '1'
   );
-  const [activeTab, setActiveTab] = useState<TabId>('veso');
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (typeof window === 'undefined') return 'veso';
+    const validTabs = new Set<TabId>([
+      'veso',
+      'puntos',
+      'reservaciones_citas',
+      'membresias',
+      'eventos',
+      'notificaciones',
+      'escaner_qr',
+      'seguimiento',
+      'colaboradores',
+      'metas',
+      'estadisticas',
+      'usuarios',
+      'quienes',
+      'pagos',
+      'contacto',
+      'configuracion',
+    ]);
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('tab') as TabId | null;
+      if (fromUrl === 'agenda_pacientes' || fromUrl === 'reservas') return 'reservaciones_citas';
+      if (fromUrl && validTabs.has(fromUrl)) return fromUrl;
+      const fromStorage = window.localStorage.getItem('veso_active_tab') as TabId | null;
+      if (fromStorage === 'agenda_pacientes' || fromStorage === 'reservas') return 'reservaciones_citas';
+      if (fromStorage && validTabs.has(fromStorage)) return fromStorage;
+    } catch {
+      // ignore
+    }
+    return 'veso';
+  });
 
   // Datos autenticados
   const [modalSpecialty, setModalSpecialty] = useState<SpecialtyItem | null>(null);
@@ -164,7 +210,28 @@ export default function App() {
   const [forcedPwdError, setForcedPwdError] = useState<string | null>(null);
   const [forcedPwdBusy, setForcedPwdBusy] = useState(false);
 
+  const persistActiveTab = useCallback((resolvedTab: TabId) => {
+    setActiveTab(resolvedTab);
+    try {
+      window.localStorage.setItem('veso_active_tab', resolvedTab);
+      const u = new URL(window.location.href);
+      if (resolvedTab === 'veso') {
+        u.searchParams.delete('tab');
+      } else {
+        u.searchParams.set('tab', resolvedTab);
+      }
+      window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const handleSplashFinish = useCallback(() => {
+    try {
+      window.sessionStorage.setItem('veso_splash_seen', '1');
+    } catch {
+      // ignore
+    }
     setShowSplash(false);
   }, []);
 
@@ -180,15 +247,28 @@ export default function App() {
     registerVesoServiceWorker();
     applyDynamicManifest(
       scannerMode,
-      bootstrap?.config.appIconUrl,
-      bootstrap?.config.collaboratorAppIconUrl
+      bootstrap?.config.appIconUrl || cachedMedia.appIconUrl,
+      bootstrap?.config.collaboratorAppIconUrl || cachedMedia.collaboratorAppIconUrl
     );
-  }, [scannerMode, bootstrap?.config.appIconUrl, bootstrap?.config.collaboratorAppIconUrl]);
+  }, [
+    scannerMode,
+    bootstrap?.config.appIconUrl,
+    bootstrap?.config.collaboratorAppIconUrl,
+    cachedMedia.appIconUrl,
+    cachedMedia.collaboratorAppIconUrl,
+  ]);
 
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await apiRequest<PublicBootstrap>('/api/public/bootstrap');
       setBootstrap(data);
+      saveCachedMediaConfig({
+        splashImageUrl: data.config.splashImageUrl || '',
+        appIconUrl: data.config.appIconUrl || '',
+        collaboratorAppIconUrl: data.config.collaboratorAppIconUrl || '',
+        heroBannerImageUrl: data.config.heroBannerImageUrl || '',
+        giftCardImageUrl: data.config.giftCardImageUrl || '',
+      });
       setBootError(null);
     } catch (err) {
       setBootError(err instanceof Error ? err.message : 'No se pudo cargar VESO Integral.');
@@ -254,7 +334,7 @@ export default function App() {
     try {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
       if (tabParam === 'notificaciones') {
-        setActiveTab('notificaciones');
+        persistActiveTab('notificaciones');
       }
     } catch {
       // ignore
@@ -265,6 +345,7 @@ export default function App() {
         setUser(null);
         setAuthToken(null);
         loadProtectedData(null);
+        setAuthReady(true);
         return;
       }
       try {
@@ -278,26 +359,28 @@ export default function App() {
         void syncPushSubscriptionSilently();
       } catch {
         setUser(null);
+      } finally {
+        setAuthReady(true);
       }
     });
     return () => {
       unsubscribeAuth();
     };
-  }, [loadBootstrap, loadProtectedData]);
+  }, [loadBootstrap, loadProtectedData, persistActiveTab]);
 
   // Al tocar una notificación push estando abierta o minimizada, abrir pestaña Notificaciones
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       if (event.data?.type === 'OPEN_TAB' && event.data?.tab === 'notificaciones') {
-        setActiveTab('notificaciones');
+        persistActiveTab('notificaciones');
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
     return () => {
       navigator.serviceWorker.removeEventListener('message', onSwMessage);
     };
-  }, []);
+  }, [persistActiveTab]);
 
   // Sincronización en tiempo real vía Firebase Firestore onSnapshot
   useEffect(() => {
@@ -336,7 +419,13 @@ export default function App() {
     await apiRequest('/api/auth/logout', { method: 'POST', retries: 0 }).catch(() => undefined);
     setAuthToken(null);
     setUser(null);
-    setActiveTab('veso');
+    persistActiveTab('veso');
+    try {
+      window.localStorage.removeItem('veso_settings_section');
+      window.localStorage.removeItem('veso_stats_subtab');
+    } catch {
+      // ignore
+    }
     setDrawerOpen(false);
     loadProtectedData(null);
   };
@@ -363,7 +452,7 @@ export default function App() {
 
   const handleSelectPartnerFromMarquee = (partner: CollaboratorPartner) => {
     setSelectedPartner(partner);
-    setActiveTab('membresias');
+    persistActiveTab('membresias');
   };
 
   const navigate = (tab: TabId) => {
@@ -375,7 +464,7 @@ export default function App() {
       setDrawerOpen(false);
       return;
     }
-    setActiveTab(resolvedTab);
+    persistActiveTab(resolvedTab);
     setDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -474,7 +563,9 @@ export default function App() {
         <CollaboratorScannerPage
           iconUrl={
             bootstrap?.config.collaboratorAppIconUrl ||
+            cachedMedia.collaboratorAppIconUrl ||
             bootstrap?.config.appIconUrl ||
+            cachedMedia.appIconUrl ||
             '/pwa-192x192.png'
           }
           onExitToApp={() => {
@@ -486,10 +577,11 @@ export default function App() {
   }
 
   if (showSplash) {
+    const rawSplash = bootstrap?.config.splashImageUrl || cachedMedia.splashImageUrl || '';
     const resolvedSplashUrl =
-      !bootstrap?.config.splashImageUrl || bootstrap.config.splashImageUrl === '/splash-veso.jpg'
+      !rawSplash || rawSplash === '/splash-veso.jpg'
         ? '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg'
-        : bootstrap.config.splashImageUrl;
+        : rawSplash;
     return (
       <SplashScreen
         imageUrl={resolvedSplashUrl}
@@ -541,6 +633,14 @@ export default function App() {
     { id: 'configuracion', label: 'Configuración', icon: <Settings className="h-4 w-4" />, show: isManager },
   ];
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white">
+        <ScreenLoader />
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <AuthModal
@@ -553,7 +653,6 @@ export default function App() {
         }}
         onSuccess={(loggedUser) => {
           setUser(loggedUser);
-          setActiveTab('veso');
           loadProtectedData(loggedUser);
         }}
       />
@@ -771,7 +870,7 @@ export default function App() {
                 className="h-8 w-8 shrink-0 rounded-full object-cover lg:hidden"
               />
               <span className="flex min-w-0 flex-col items-start leading-tight">
-                <span className="truncate text-sm sm:text-base font-bold tracking-tight text-[#412a56]">
+                <span className="truncate text-[13px] sm:text-base font-bold tracking-tight text-[#412a56]">
                   {config.appName}
                 </span>
                 <span
@@ -794,7 +893,13 @@ export default function App() {
               onAutoOpenConsumed={() => {
                 setAutoOpenInstall(false);
                 if (typeof window !== 'undefined' && window.location.search.includes('instalar=')) {
-                  window.history.replaceState({}, '', window.location.pathname);
+                  try {
+                    const u = new URL(window.location.href);
+                    u.searchParams.delete('instalar');
+                    window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+                  } catch {
+                    // ignore
+                  }
                 }
               }}
             />
@@ -850,15 +955,6 @@ export default function App() {
                 <div className="space-y-6 veso-fade-in">
                   {/* Hero */}
                   <section className="relative overflow-hidden rounded-3xl bg-[#412a56] p-5 text-white sm:p-8 veso-mesh-bg veso-bento-card">
-                    <button
-                      type="button"
-                      onClick={() => setShowShareModal(true)}
-                      className="absolute right-3.5 top-3.5 z-20 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#ffb5c0] px-3 text-xs font-bold text-[#412a56] hover:bg-[#e290a5] cursor-pointer whitespace-nowrap sm:right-5 sm:top-5"
-                      aria-label="Compartir app e instalar con QR"
-                    >
-                      <Share2 className="h-4 w-4 shrink-0" />
-                      <span>Compartir</span>
-                    </button>
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute -left-10 -top-12 h-44 w-44 rounded-full bg-[#ffb5c0]/25 blur-3xl veso-parallax-orb"
@@ -879,12 +975,25 @@ export default function App() {
                         <div className="pointer-events-none absolute inset-0 bg-[#412a56]/72" />
                       </>
                     )}
-                    <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between veso-parallax-layer">
+                    <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between veso-parallax-layer">
                       <div className="max-w-xl min-w-0">
-                        <p className="font-veso-script text-xl text-[#ffb5c0] pr-28 sm:pr-0">{config.tagline}</p>
-                        <h1 className="mt-1 text-2xl sm:text-4xl font-bold tracking-tight text-balance pr-24 sm:pr-0">
-                          {config.heroTitle}
-                        </h1>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-veso-script text-xl text-[#ffb5c0]">{config.tagline}</p>
+                            <h1 className="mt-1 text-2xl sm:text-4xl font-bold tracking-tight text-balance">
+                              {config.heroTitle}
+                            </h1>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowShareModal(true)}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ffb5c0] text-[#412a56] hover:bg-[#e290a5] cursor-pointer sm:hidden"
+                            aria-label="Compartir"
+                            title="Compartir"
+                          >
+                            <Share2 className="h-4 w-4" />
+                          </button>
+                        </div>
                         <p className="mt-2 text-sm leading-relaxed text-white/85">
                           {config.heroSubtitle}
                         </p>
@@ -949,7 +1058,16 @@ export default function App() {
                           )}
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-3 self-start sm:flex-col sm:items-end sm:self-center">
+                      <div className="flex shrink-0 items-center gap-3 self-start sm:flex-col sm:items-end sm:self-start">
+                        <button
+                          type="button"
+                          onClick={() => setShowShareModal(true)}
+                          className="hidden sm:inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ffb5c0] text-[#412a56] hover:bg-[#e290a5] cursor-pointer shadow-sm"
+                          aria-label="Compartir"
+                          title="Compartir"
+                        >
+                          <Share2 className="h-4 w-4" />
+                        </button>
                         {user && (
                           <div className="rounded-2xl border border-[#ffb5c0]/60 bg-white/12 px-4 py-2.5 text-left sm:text-right backdrop-blur-sm veso-glass-dark">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-[#ffb5c0]">
@@ -1023,25 +1141,67 @@ export default function App() {
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      {specialties.map((spec, idx) => (
-                        <button
-                          key={spec.id}
-                          type="button"
-                          onClick={() => setModalSpecialty(spec)}
-                          className={`rounded-3xl border p-4 text-left transition-colors hover:border-[#412a56] cursor-pointer veso-bento-card ${
-                            idx === 0 && specialties.length >= 3
-                              ? 'sm:col-span-2 lg:col-span-2 border-[#ffb5c0] bg-[#fff0f3]/75'
-                              : 'border-[#ffb5c0]/80 bg-white/90 hover:bg-[#fff0f3]'
-                          }`}
-                        >
-                          <p className="text-sm font-bold text-[#412a56]">{spec.name}</p>
-                          <p className="mt-1 text-xs font-semibold text-[#e290a5]">{spec.doctorName}</p>
-                          <p className="mt-1 text-xs text-[#1d1822]/65">{spec.scheduleHint}</p>
-                          <span className="mt-2 inline-block rounded-lg bg-[#fff0f3] px-2.5 py-0.5 text-[10px] font-bold text-[#412a56]">
-                            Ver tarjeta digital
-                          </span>
-                        </button>
-                      ))}
+                      {[...specialties]
+                        .sort((a, b) => {
+                          const norm = (v: string) =>
+                            v
+                              .normalize('NFD')
+                              .replace(/[\u0300-\u036f]/g, '')
+                              .toLowerCase();
+                          const aDerm = norm(a.name).includes('dermatolog') ? 0 : 1;
+                          const bDerm = norm(b.name).includes('dermatolog') ? 0 : 1;
+                          return aDerm - bDerm;
+                        })
+                        .map((spec, idx) => (
+                          <button
+                            key={spec.id}
+                            type="button"
+                            onClick={() => setModalSpecialty(spec)}
+                            className={`rounded-3xl border text-left transition-colors hover:border-[#412a56] cursor-pointer veso-bento-card ${
+                              idx === 0
+                                ? 'sm:col-span-2 lg:col-span-2 border-[#ffb5c0] bg-[#fff0f3]/90 p-5 sm:p-6 shadow-sm'
+                                : 'border-[#ffb5c0]/80 bg-white/90 p-4 hover:bg-[#fff0f3]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className={idx === 0 ? 'text-lg sm:text-xl font-bold text-[#412a56]' : 'text-sm font-bold text-[#412a56]'}>
+                                  {spec.name}
+                                </p>
+                                <p className={`mt-1 font-semibold text-[#e290a5] ${idx === 0 ? 'text-sm' : 'text-xs'}`}>
+                                  {spec.doctorName}
+                                </p>
+                                <p className={`mt-1 text-[#1d1822]/65 ${idx === 0 ? 'text-xs sm:text-sm' : 'text-xs'}`}>
+                                  {spec.scheduleHint}
+                                </p>
+                                <span
+                                  className={`mt-3 inline-block rounded-lg font-bold ${
+                                    idx === 0
+                                      ? 'bg-[#412a56] px-3 py-1 text-[11px] text-[#ffb5c0]'
+                                      : 'bg-[#fff0f3] px-2.5 py-0.5 text-[10px] text-[#412a56]'
+                                  }`}
+                                >
+                                  Ver tarjeta digital
+                                </span>
+                              </div>
+                              {spec.cardImageUrl && (
+                                <img
+                                  src={spec.cardImageUrl}
+                                  alt={spec.name}
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                  }}
+                                  className={
+                                    idx === 0
+                                      ? 'h-16 w-20 sm:h-20 sm:w-28 shrink-0 rounded-2xl border border-[#ffb5c0] object-cover'
+                                      : 'h-12 w-14 sm:h-14 sm:w-16 shrink-0 rounded-xl border border-[#ffb5c0]/80 object-cover'
+                                  }
+                                  referrerPolicy="no-referrer"
+                                />
+                              )}
+                            </div>
+                          </button>
+                        ))}
                     </div>
                   </section>
 
@@ -1625,7 +1785,7 @@ export default function App() {
               </div>
             </div>
             <p className="text-xs text-[#1d1822]/80">
-              Ingresaste con una clave temporal. Crea una contraseña nueva personal (mínimo 6 caracteres) antes de acceder a la app.
+              Ingresaste con una clave temporal de <strong>un solo uso</strong>. Crea tu contraseña personal definitiva (mínimo 6 caracteres) para continuar y desactivar la clave temporal.
             </p>
             {forcedPwdError && (
               <div className="rounded-xl border border-[#e290a5] bg-[#fff0f3] px-3 py-2 text-xs font-semibold text-[#412a56]">

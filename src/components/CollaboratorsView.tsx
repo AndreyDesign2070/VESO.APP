@@ -13,7 +13,7 @@ import {
   Save,
   ExternalLink,
 } from 'lucide-react';
-import { apiRequest, clearETagCache, compressImageToWebP } from '../lib/api';
+import { apiRequest, clearETagCache, compressImageToBudget } from '../lib/api';
 import type { CollaboratorPartner, PublicUser } from '../lib/types';
 
 interface CollaboratorsViewProps {
@@ -33,6 +33,7 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
 
   // Formulario de creación (sin campo Descripción; Beneficios a la izquierda + Logo en Drive a la derecha)
   const [name, setName] = useState('');
@@ -62,7 +63,7 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
     setSpinner(true);
     setFeedback(null);
     try {
-      const compressed = await compressImageToWebP(file, 512, 0.88);
+      const compressed = await compressImageToBudget(file, 512, 0.85, 180000);
       const commaIdx = compressed.dataUrl.indexOf(',');
       const header = commaIdx >= 0 ? compressed.dataUrl.slice(0, commaIdx) : '';
       const mimeMatch = header.match(/data:([^;]+)/);
@@ -424,12 +425,15 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
             >
               <div>
                 <div className="flex items-start gap-3">
-                  {partner.logoUrl ? (
+                  {partner.logoUrl && !brokenLogos[partner.id] ? (
                     <img
                       src={partner.logoUrl}
                       alt={partner.name}
                       className="h-14 w-14 shrink-0 rounded-2xl border border-[#e5dce9] object-cover"
                       referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenLogos((prev) => ({ ...prev, [partner.id]: true }))
+                      }
                     />
                   ) : (
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-base font-bold text-[#ffb5c0]">

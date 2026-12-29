@@ -29,6 +29,12 @@
   status = 200
 
 [[redirects]]
+  from = "/api/password-reset/*"
+  to = "https://veso-backend-1071097439720.us-east1.run.app/api/password-reset/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

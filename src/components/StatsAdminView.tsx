@@ -18,7 +18,25 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
   onRefresh,
 }) => {
   const isAdmin = user.role === 'superadmin' || user.role === 'admin';
-  const [subTab, setSubTab] = useState<'stats' | 'users' | 'system'>('stats');
+  type StatsSubTab = 'stats' | 'users' | 'system';
+  const [subTab, setSubTab] = useState<StatsSubTab>(() => {
+    try {
+      const saved = window.localStorage.getItem('veso_stats_subtab') as StatsSubTab | null;
+      if (saved === 'stats' || saved === 'users') return saved;
+      if (saved === 'system' && isAdmin) return saved;
+    } catch {
+      // ignore
+    }
+    return 'stats';
+  });
+  const selectSubTab = (next: StatsSubTab) => {
+    setSubTab(next);
+    try {
+      window.localStorage.setItem('veso_stats_subtab', next);
+    } catch {
+      // ignore
+    }
+  };
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [auditLogs, setAuditLogs] = useState<Array<{ id: string; actorName: string; action: string; summary: string; at: string }>>([]);
   const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
@@ -149,7 +167,7 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
       <div className="flex flex-wrap gap-1 rounded-2xl bg-[#f6f3f8] p-1">
         <button
           type="button"
-          onClick={() => setSubTab('stats')}
+          onClick={() => selectSubTab('stats')}
           className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 text-xs font-semibold cursor-pointer ${
             subTab === 'stats' ? 'bg-white text-[#412a56] shadow-sm' : 'text-[#1d1822]/70'
           }`}
@@ -159,7 +177,7 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('users')}
+          onClick={() => selectSubTab('users')}
           className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 text-xs font-semibold cursor-pointer ${
             subTab === 'users' ? 'bg-white text-[#412a56] shadow-sm' : 'text-[#1d1822]/70'
           }`}
@@ -170,7 +188,7 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
         {isAdmin && (
           <button
             type="button"
-            onClick={() => setSubTab('system')}
+            onClick={() => selectSubTab('system')}
             className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 text-xs font-semibold cursor-pointer ${
               subTab === 'system' ? 'bg-white text-[#412a56] shadow-sm' : 'text-[#1d1822]/70'
             }`}

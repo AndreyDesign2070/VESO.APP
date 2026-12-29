@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Users,
   Plus,
@@ -15,10 +15,12 @@ import {
   KeyRound,
   Copy,
   ShieldCheck,
+  MessageCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PasswordInput } from './PasswordInput';
-import type { CollaboratorPartner, PublicUser, UserRole } from '../lib/types';
+import type { CollaboratorPartner, PasswordResetRequestItem, PublicUser, UserRole } from '../lib/types';
 
 const SKIN_CONDITIONS = ['Psoriasis', 'Vitíligo', 'Dermatitis atópica', 'Melasma', 'Acné'];
 
@@ -79,9 +81,52 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
   const [showCleanupConfirm, setShowCleanupConfirm] = useState(false);
   // Modal de clave provisional generada una sola vez
-  const [resetResult, setResetResult] = useState<{ username: string; fullName: string; provisionalPassword: string } | null>(null);
+  const [resetResult, setResetResult] = useState<{
+    username: string;
+    fullName: string;
+    phone?: string;
+    provisionalPassword: string;
+    expiresAt?: string;
+  } | null>(null);
+  // Solicitudes de restablecimiento (Opción 1)
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequestItem[]>([]);
+  const [resetReqError, setResetReqError] = useState<string | null>(null);
+  const [resetReqLoading, setResetReqLoading] = useState(false);
+  const [approveTarget, setApproveTarget] = useState<{
+    requestId?: string;
+    userId: string;
+    username: string;
+    fullName: string;
+    phone?: string;
+    maskedNationalId?: string;
+  } | null>(null);
+  const [verifyNationalId, setVerifyNationalId] = useState('');
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
   const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
+  const canApproveResets = ['superadmin', 'admin', 'gerente'].includes(currentUser.role);
   const isSuperAdmin = currentUser.role === 'superadmin';
+
+  const loadResetRequests = useCallback(async () => {
+    if (!['superadmin', 'admin', 'gerente', 'empleado'].includes(currentUser.role)) return;
+    setResetReqLoading(true);
+    setResetReqError(null);
+    try {
+      const res = await apiRequest<{ items: PasswordResetRequestItem[] }>('/api/password-reset/requests', {
+        method: 'GET',
+        useETag: false,
+      });
+      setResetRequests(Array.isArray(res?.items) ? res.items : []);
+    } catch (err) {
+      setResetReqError(err instanceof Error ? err.message : null);
+    } finally {
+      setResetReqLoading(false);
+    }
+  }, [currentUser.role]);
+
+  useEffect(() => {
+    void loadResetRequests();
+  }, [loadResetRequests]);
 
   const filtered = useMemo(() => {
     return users.filter((u) => {
@@ -296,33 +341,97 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     }
   };
 
-  const handleResetPassword = async (u: PublicUser) => {
+  const openApproveModalForUser = (u: PublicUser, requestId?: string, masked?: string) => {
     if (isSuperAdminAccount(u)) {
       const msg = 'Esta cuenta de SuperAdmin no se puede eliminar ni restablecer.';
       setFeedback({ ok: false, text: msg });
       setProtectedAlert(msg);
       return;
     }
-    if (busy) return;
+    setApproveTarget({
+      requestId,
+      userId: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      phone: u.phone,
+      maskedNationalId: masked,
+    });
+    setVerifyNationalId('');
+    setConsentChecked(false);
+    setApproveError(null);
+  };
+
+  const handleResetPassword = (u: PublicUser) => {
+    openApproveModalForUser(u);
+  };
+
+  const handleConfirmApproveReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approveTarget || busy) return;
+    if (!consentChecked) {
+      setApproveError('Confirma primero el consentimiento expreso del paciente.');
+      return;
+    }
+    if (verifyNationalId.trim().length < 5) {
+      setApproveError('Escribe la cédula verificada del paciente.');
+      return;
+    }
+    setBusy(true);
+    setApproveError(null);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        temporaryPassword: string;
+        expiresAt: string;
+        username: string;
+        fullName: string;
+        phone?: string;
+      }>('/api/password-reset/approve', {
+        method: 'POST',
+        retries: 0,
+        body: JSON.stringify({
+          ...(approveTarget.requestId ? { requestId: approveTarget.requestId } : {}),
+          userId: approveTarget.userId,
+          nationalId: verifyNationalId.trim(),
+          consentConfirmed: true,
+        }),
+      });
+      setApproveTarget(null);
+      setVerifyNationalId('');
+      setConsentChecked(false);
+      setResetResult({
+        username: res.username,
+        fullName: res.fullName,
+        phone: res.phone || approveTarget.phone,
+        provisionalPassword: res.temporaryPassword,
+        expiresAt: res.expiresAt,
+      });
+      setEditing(null);
+      clearETagCache('/api/users');
+      void loadResetRequests();
+      onRefresh();
+    } catch (err) {
+      setApproveError(err instanceof Error ? err.message : 'No se pudo generar la clave temporal.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectReset = async (reqItem: PasswordResetRequestItem) => {
+    if (busy || !canApproveResets) return;
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ provisionalPassword: string }>(`/api/users/${u.id}/reset-password`, {
+      await apiRequest('/api/password-reset/reject', {
         method: 'POST',
+        retries: 0,
+        body: JSON.stringify({ requestId: reqItem.id }),
       });
-      setResetResult({
-        username: u.username,
-        fullName: u.fullName,
-        provisionalPassword: res.provisionalPassword,
-      });
-      clearETagCache('/api/users');
-      onRefresh();
+      setFeedback({ ok: true, text: `Solicitud de @${reqItem.username} rechazada y registrada en auditoría.` });
+      void loadResetRequests();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo restablecer la contraseña.';
-      setFeedback({ ok: false, text: msg });
-      if (msg.toLowerCase().includes('superadmin')) {
-        setProtectedAlert(msg);
-      }
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo rechazar la solicitud.' });
     } finally {
       setBusy(false);
     }
@@ -417,6 +526,124 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Panel de solicitudes de clave temporal (Opción 1) */}
+      {['superadmin', 'admin', 'gerente', 'empleado'].includes(currentUser.role) && (
+        <section className="space-y-3 rounded-3xl border border-[#ffb5c0] bg-[#fff0f3]/85 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#412a56] text-[#ffb5c0]">
+                <KeyRound className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#412a56]">
+                  Solicitudes de contraseña ({resetRequests.filter((r) => r.status === 'pending').length} pendientes)
+                </h3>
+                <p className="text-[11px] text-[#1d1822]/70">
+                  {canApproveResets
+                    ? 'Verifica cédula y consentimiento con el paciente antes de generar la clave temporal (VESO-XXXXXX, 24 h).'
+                    : 'Puedes ver y avisar a Gerencia/Admin para aprobar las solicitudes verificadas.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadResetRequests()}
+              disabled={resetReqLoading}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${resetReqLoading ? 'animate-spin' : ''}`} />
+              Actualizar
+            </button>
+          </div>
+
+          {resetReqError && (
+            <div className="rounded-xl border border-[#e290a5] bg-white px-3 py-2 text-xs font-semibold text-[#412a56]">
+              {resetReqError}
+            </div>
+          )}
+
+          {resetRequests.filter((r) => r.status === 'pending').length === 0 ? (
+            !resetReqError && (
+              <p className="text-xs text-[#1d1822]/65">
+                No hay solicitudes pendientes de cambio de contraseña por el momento.
+              </p>
+            )
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {resetRequests
+                .filter((r) => r.status === 'pending')
+                .map((reqItem) => {
+                  const canAct =
+                    canApproveResets &&
+                    (currentUser.role !== 'gerente' || ['paciente', 'empleado', 'colaborador'].includes(reqItem.role));
+                  return (
+                    <div
+                      key={reqItem.id}
+                      className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#e5dce9] bg-white p-3.5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#412a56] truncate">{reqItem.fullName}</p>
+                          <span className="shrink-0 rounded-lg bg-[#fff0f3] px-2 py-0.5 text-[10px] font-bold text-[#412a56]">
+                            {ROLE_LABELS[reqItem.role] || reqItem.role}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#1d1822]/75">
+                          @{reqItem.username} · Cédula {reqItem.maskedNationalId || 'registrada'}
+                        </p>
+                        {reqItem.phone && (
+                          <p className="text-[11px] text-[#1d1822]/65">Tel: {reqItem.phone}</p>
+                        )}
+                        {reqItem.note && (
+                          <p className="mt-1 rounded-lg bg-[#f6f3f8] px-2.5 py-1 text-[11px] text-[#412a56]">
+                            “{reqItem.note}”
+                          </p>
+                        )}
+                        <p className="mt-1 text-[10px] text-[#1d1822]/55">
+                          {new Date(reqItem.requestedAt).toLocaleString('es-EC')}
+                        </p>
+                      </div>
+                      {canAct ? (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              setApproveTarget({
+                                requestId: reqItem.id,
+                                userId: reqItem.userId,
+                                username: reqItem.username,
+                                fullName: reqItem.fullName,
+                                phone: reqItem.phone,
+                                maskedNationalId: reqItem.maskedNationalId,
+                              })
+                            }
+                            className="flex-1 min-h-[38px] rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                          >
+                            Aprobar y generar clave
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRejectReset(reqItem)}
+                            className="min-h-[38px] rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer disabled:opacity-60"
+                          >
+                            Rechazar
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] font-semibold text-[#412a56]/70">
+                          Pendiente de aprobación por Gerente o Admin.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Buscador y filtro de inactivos */}
       <div className="flex flex-wrap gap-2">
@@ -856,10 +1083,27 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 </select>
               </div>
             )}
-            {canManageAdmins && (
-              <div>
-                <label className="text-xs font-semibold text-[#412a56]">Nueva contraseña (opcional, mín. 6)</label>
-                <PasswordInput value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Dejar vacío para no cambiar" wrapperClassName="mt-1" className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] pl-3 text-sm" />
+            {(canManageAdmins || (currentUser.role === 'gerente' && editRole === 'paciente')) && (
+              <div className="space-y-2 rounded-2xl border border-[#ffb5c0]/80 bg-[#fff0f3]/65 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#412a56]">Acceso y contraseña</span>
+                  {!isSuperAdminAccount(editing) && (
+                    <button
+                      type="button"
+                      onClick={() => openApproveModalForUser(editing)}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#412a56] px-2.5 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      <KeyRound className="h-3 w-3 text-[#ffb5c0]" />
+                      Generar clave temporal
+                    </button>
+                  )}
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-[#412a56]/80">
+                    Para cuentas aún sin activar (opcional, mín. 6)
+                  </label>
+                  <PasswordInput value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Dejar vacío para no cambiar" wrapperClassName="mt-1" className="w-full min-h-[40px] rounded-xl border border-[#e5dce9] bg-white pl-3 text-sm" />
+                </div>
               </div>
             )}
             <label className="flex items-center gap-2 text-xs font-semibold text-[#412a56]">
@@ -879,28 +1123,93 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         </div>
       )}
 
+      {/* Modal de verificación de cédula y consentimiento (Opción 1) */}
+      {approveTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#1d1822]/70 p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleConfirmApproveReset} className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">Generar clave temporal</h3>
+                <p className="text-xs text-[#1d1822]/70">{approveTarget.fullName} (@{approveTarget.username})</p>
+              </div>
+              <button type="button" onClick={() => setApproveTarget(null)} className="text-[#412a56]" aria-label="Cerrar">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="rounded-xl bg-[#fff0f3] px-3 py-2 text-xs text-[#412a56]">
+              Se generará una clave única tipo <strong>VESO-XXXXXX</strong> válida por <strong>24 horas</strong> y de <strong>un solo uso</strong>. El paciente estará obligado a cambiarla al entrar.
+            </p>
+            {approveError && (
+              <div className="rounded-xl border border-[#e290a5] bg-[#fdf4f6] px-3 py-2 text-xs font-semibold text-[#412a56]">
+                {approveError}
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">
+                Confirma el número de cédula del paciente *
+                {approveTarget.maskedNationalId ? ` (${approveTarget.maskedNationalId})` : ''}
+              </label>
+              <input
+                type="text"
+                required
+                value={verifyNationalId}
+                onChange={(e) => setVerifyNationalId(e.target.value)}
+                placeholder="Escribe la cédula verificada"
+                className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm focus:border-[#412a56] focus:outline-none"
+              />
+            </div>
+            <label className="flex items-start gap-2.5 rounded-xl bg-[#f6f3f8] p-3 text-xs text-[#1d1822]">
+              <input
+                type="checkbox"
+                checked={consentChecked}
+                onChange={(e) => setConsentChecked(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#412a56]"
+              />
+              <span>Confirmo que verifiqué la identidad del paciente y cuento con su consentimiento expreso para restablecer su contraseña.</span>
+            </label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setApproveTarget(null)}
+                className="flex-1 min-h-[44px] rounded-xl border border-[#e5dce9] text-xs font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !consentChecked}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#412a56] text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Generando…' : 'Generar clave'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Modal de clave provisional (se muestra una sola vez) */}
       {resetResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 shadow-2xl veso-fade-in">
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-[#1d1822]/70 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[#412a56]">Clave provisional generada</h3>
+              <h3 className="text-lg font-bold text-[#412a56]">Clave temporal generada</h3>
               <button type="button" onClick={() => setResetResult(null)} className="text-[#412a56]" aria-label="Cerrar">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <p className="text-xs text-[#1d1822]/75">
-              Comparte esta contraseña temporal con <strong>{resetResult.fullName}</strong> (@{resetResult.username}). Solo se muestra esta vez y el usuario estará <strong>obligado a cambiarla</strong> al iniciar sesión.
+            <p className="text-xs leading-relaxed text-[#1d1822]/80">
+              Comparte esta clave con <strong>{resetResult.fullName}</strong> (@{resetResult.username}). Solo se muestra <strong>esta única vez</strong>, vence en <strong>24 horas</strong> y el paciente estará <strong>obligado a cambiarla</strong> al iniciar sesión.
             </p>
             <div className="flex items-center justify-between rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] px-4 py-3">
-              <span className="font-mono text-lg font-bold tracking-wider text-[#412a56]">
+              <span className="font-mono text-xl font-bold tracking-wider text-[#412a56]">
                 {resetResult.provisionalPassword}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   navigator.clipboard?.writeText(resetResult.provisionalPassword);
-                  setFeedback({ ok: true, text: 'Contraseña provisional copiada.' });
+                  setFeedback({ ok: true, text: 'Clave temporal copiada al portapapeles.' });
                 }}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#412a56] text-white cursor-pointer"
                 title="Copiar clave"
@@ -908,6 +1217,19 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 <Copy className="h-4 w-4 text-[#ffb5c0]" />
               </button>
             </div>
+            {resetResult.phone && (
+              <a
+                href={`https://wa.me/${resetResult.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                  `Hola ${resetResult.fullName}, aquí tienes tu clave temporal de VESO Integral:\nUsuario: ${resetResult.username}\nClave temporal: ${resetResult.provisionalPassword}\nEs de un solo uso y válida por 24 horas. Apenas ingreses, la app te pedirá crear tu nueva contraseña personal.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#412a56]/25 bg-[#f6f3f8] text-xs font-bold text-[#412a56] hover:bg-[#fff0f3]"
+              >
+                <MessageCircle className="h-4 w-4 text-[#412a56]" />
+                Enviar por WhatsApp al paciente
+              </a>
+            )}
             <button
               type="button"
               onClick={() => setResetResult(null)}

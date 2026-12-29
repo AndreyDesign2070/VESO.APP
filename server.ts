@@ -66,6 +66,7 @@ import {
   validateDriveScriptUrl,
   type DriveUploadTarget,
 } from './server/driveSync.js';
+import { registerPasswordResetRoutes } from './server/passwordResetAdmin.js';
 import type {
   CollaboratorPartner,
   ComboPackage,
@@ -3368,6 +3369,9 @@ app.get('/api/export/:type', requireAuth, requireRole('superadmin', 'admin', 'ge
   res.send(csv);
 });
 
+// ---------- RESTABLECIMIENTO SEGURO DE CONTRASEÑA (Firebase Admin SDK) ----------
+registerPasswordResetRoutes(app, applyRateLimit);
+
 // Manejo de errores limpio sin filtrar rutas ni trazas internas (regla 14)
 app.use('/api', (_req, res) => {
   if (!res.headersSent && !res.writableEnded) {
@@ -3388,7 +3392,15 @@ getDb();
 function injectScannerManifest(html: string): string {
   return html
     .replace('href="/manifest.webmanifest"', 'href="/scanner-manifest.webmanifest"')
-    .replace(/<title>[^<]*<\/title>/i, '<title>Acceso de colaborador · VESO</title>');
+    .replace(
+      /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+      '<meta name="apple-mobile-web-app-title" content="VESO QR" />'
+    )
+    .replace(
+      /<meta name="theme-color" content="[^"]*"\s*\/?>/i,
+      '<meta name="theme-color" content="#1d1822" />'
+    )
+    .replace(/<title>[^<]*<\/title>/i, '<title>VESO Colaborador · Escáner QR</title>');
 }
 
 async function startServer() {

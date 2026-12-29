@@ -27,6 +27,31 @@ export interface PublicUser {
   formResponses: Record<string, string>;
   nationalId?: string;
   mustChangePassword?: boolean;
+  tempPasswordIssuedAt?: string | null;
+  tempPasswordExpiresAt?: string | null;
+}
+
+export interface PasswordResetRequestItem {
+  id: string;
+  userId: string;
+  username: string;
+  fullName: string;
+  phone?: string;
+  role: UserRole;
+  maskedNationalId?: string;
+  note?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAt: string;
+  requestExpiresAt?: string;
+  consentConfirmed?: boolean;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedByRole?: UserRole;
+  approvedAt?: string;
+  tempPasswordExpiresAt?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectReason?: string;
 }
 
 export interface PaymentAccount {

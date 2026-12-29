@@ -174,6 +174,54 @@ function doGet() {
   return jsonOut_({ ok: true, service: 'VESO Integral Drive Bridge' });
 }
 
+function tryMakePublic_(file) {
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {}
+}
+
+function scanFolderFiles_(folder, subfolder, category, out) {
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next();
+    if (f.isTrashed()) continue;
+    var mime = String(f.getMimeType() || '');
+    if (mime === 'application/vnd.google-apps.spreadsheet') continue;
+    tryMakePublic_(f);
+    var name = String(f.getName() || 'Archivo');
+    var detectedCat = category;
+    if (category === 'auto') {
+      if (mime.indexOf('image/') === 0) detectedCat = 'foto';
+      else if (mime.indexOf('video/') === 0) detectedCat = 'video';
+      else detectedCat = 'documento';
+    }
+    var itemUrl = f.getUrl();
+    if (category === 'enlace' && (mime === 'text/plain' || name.toLowerCase().slice(-4) === '.txt')) {
+      try {
+        var lines = String(f.getBlob().getDataAsString() || '').split(/\\r?\\n/).filter(function(l) { return l.trim(); });
+        if (lines.length >= 2 && /^https?:\\/\\//i.test(lines[1].trim())) {
+          name = lines[0].trim();
+          itemUrl = lines[1].trim();
+        } else if (lines.length === 1 && /^https?:\\/\\//i.test(lines[0].trim())) {
+          itemUrl = lines[0].trim();
+        }
+      } catch (readErr) {}
+    }
+    out.push({
+      fileId: f.getId(),
+      title: name,
+      filename: String(f.getName() || 'Archivo'),
+      mimeType: mime,
+      category: detectedCat,
+      subfolder: subfolder,
+      url: itemUrl,
+      driveUrl: f.getUrl(),
+      sizeBytes: Number(f.getSize() || 0),
+      updatedAt: (f.getLastUpdated ? f.getLastUpdated() : f.getDateCreated()).toISOString()
+    });
+  }
+}
+
 function doPost(e) {
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
@@ -214,6 +262,47 @@ function doPost(e) {
           enlacesSheet: st.enlacesSheet.ss.getUrl(),
         }
       });
+    }
+
+    if (action === 'list_files') {
+      var out = [];
+      scanFolderFiles_(st.mmFotos, 'MULTIMEDIA/FOTOS', 'foto', out);
+      scanFolderFiles_(st.mmVideos, 'MULTIMEDIA/VIDEOS', 'video', out);
+      scanFolderFiles_(st.mmDocumentos, 'MULTIMEDIA/DOCUMENTOS', 'documento', out);
+      scanFolderFiles_(st.mmEnlaces, 'MULTIMEDIA/ENLACES', 'enlace', out);
+      scanFolderFiles_(st.giftCard, 'TARJETAS/GIFT CARD', 'foto', out);
+      scanFolderFiles_(st.presentacion, 'TARJETAS/PRESENTACION', 'foto', out);
+      scanFolderFiles_(st.colaboradores, 'COLABORADORES', 'foto', out);
+
+      // Incluir filas escritas directamente en la hoja Enlaces_Multimedia_VESO
+      try {
+        var lVals = st.enlacesSheet.sheet.getDataRange().getValues();
+        for (var r = 1; r < lVals.length; r++) {
+          var rowTitle = String(lVals[r][1] || '').trim();
+          var rowUrl = String(lVals[r][2] || '').trim();
+          var rowBy = String(lVals[r][3] || 'Google Drive').trim();
+          if (rowUrl && /^https?:\\/\\//i.test(rowUrl)) {
+            var already = out.some(function(x) { return x.category === 'enlace' && x.url === rowUrl; });
+            if (!already) {
+              out.push({
+                fileId: null,
+                title: rowTitle || rowUrl,
+                filename: rowTitle || 'Enlace',
+                mimeType: 'text/uri-list',
+                category: 'enlace',
+                subfolder: 'MULTIMEDIA/ENLACES',
+                url: rowUrl,
+                driveUrl: st.enlacesSheet.ss.getUrl(),
+                uploadedByName: rowBy,
+                sizeBytes: 0,
+                updatedAt: new Date().toISOString()
+              });
+            }
+          }
+        }
+      } catch (sheetErr) {}
+
+      return jsonOut_({ ok: true, files: out });
     }
 
     if (action === 'append_patient') {
@@ -265,10 +354,9 @@ function doPost(e) {
       }
       var blob = Utilities.newBlob(Utilities.base64Decode(b64), mimeType, filename);
       var file = folder.createFile(blob);
-      if (payload.target === 'colaboradores') {
-        try {
-          file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-        } catch (shareErr) {}
+      var publicTargets = ['colaboradores', 'giftcard', 'presentacion', 'multimedia_fotos', 'multimedia_videos', 'multimedia_documentos'];
+      if (publicTargets.indexOf(String(payload.target || '')) !== -1) {
+        tryMakePublic_(file);
       }
       return jsonOut_({ ok: true, fileId: file.getId(), url: file.getUrl() });
     }
@@ -280,6 +368,20 @@ function doPost(e) {
 }
 `;
 
+export interface DriveRemoteFile {
+  fileId: string | null;
+  title: string;
+  filename: string;
+  mimeType: string;
+  category: 'foto' | 'video' | 'documento' | 'enlace';
+  subfolder: string;
+  url: string;
+  driveUrl?: string | null;
+  uploadedByName?: string;
+  sizeBytes?: number;
+  updatedAt?: string;
+}
+
 export interface DriveScriptResult {
   ok: boolean;
   error?: string;
@@ -288,6 +390,7 @@ export interface DriveScriptResult {
   folderUrl?: string;
   folderIds?: Record<string, string | null>;
   urls?: Record<string, string>;
+  files?: DriveRemoteFile[];
 }
 
 export async function callAppsScript(
@@ -302,7 +405,42 @@ export async function callAppsScript(
     );
   }
 
-  // Try Netlify proxy first (works seamlessly on Netlify without CORS issues)
+  // 1. Try authenticated Express/Cloud Run server proxy first (eliminates CORS / iframe redirect blocks)
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'VESO-App',
+    };
+    const { firebaseAuth } = await import('./firebase');
+    const idToken = await firebaseAuth.currentUser?.getIdToken().catch(() => '');
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
+
+    const serverRes = await fetch('/api/drive/proxy', {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify({ scriptUrl: safeUrl, payload }),
+    });
+    const contentType = serverRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const parsed = (await serverRes.json()) as DriveScriptResult;
+      if (serverRes.ok && parsed?.ok) return parsed;
+      // Only stop & throw if the server explicitly rejected the Apps Script URL/response (not 404 on static hosts)
+      if (serverRes.status !== 404 && serverRes.status !== 405 && parsed?.error) {
+        throw new Error(parsed.error);
+      }
+    }
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      /Apps Script|Google Drive|Permiso|Cualquier usuario|No se recibió|Acción no reconocida/i.test(err.message)
+    ) {
+      throw err;
+    }
+    // Otherwise fall through cleanly to Netlify proxy or direct browser POST
+  }
+
+  // 2. Try Netlify proxy (when deployed on Netlify without Express)
   try {
     const proxyRes = await fetch('/.netlify/functions/drive-proxy', {
       method: 'POST',
@@ -314,10 +452,13 @@ export async function callAppsScript(
       if (parsed && parsed.ok) return parsed;
       if (parsed?.error) throw new Error(parsed.error);
     }
-  } catch {
-    // Fallback cleanly to direct Apps Script POST with text/plain (supports CORS in browsers)
+  } catch (err) {
+    if (err instanceof Error && /Apps Script|Google Drive|Cualquier usuario/i.test(err.message)) {
+      throw err;
+    }
   }
 
+  // 3. Direct Apps Script POST with text/plain (supports CORS in standard browsers)
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -348,6 +489,11 @@ export async function callAppsScript(
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error('Tiempo de espera agotado al comunicarse con Google Drive.');
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        'No se pudo conectar con la URL de Google Apps Script. Verifica que esté publicada como Aplicación web con acceso "Cualquier usuario" y termine en /exec.'
+      );
     }
     throw err;
   } finally {
