@@ -785,6 +785,10 @@ export async function handleVesoApiRequest<T>(
     if (username.length < 3 || password.length < 6) {
       throw new Error('Usuario mínimo 3 caracteres y contraseña mínimo 6.');
     }
+    const nationalId = String(body.nationalId || '').replace(/\D/g, '');
+    if (nationalId.length !== 10) {
+      throw new Error('La cédula debe tener exactamente 10 dígitos.');
+    }
     const synthEmail = usernameToSyntheticEmail(username);
     let resolveReg!: (u: PublicUser) => void;
     let rejectReg!: (e: unknown) => void;
@@ -799,7 +803,7 @@ export async function handleVesoApiRequest<T>(
         fullName: String(body.fullName || username).trim(),
         email: String(body.email || synthEmail).trim(),
         phone: String(body.phone || '').trim(),
-        nationalId: String(body.nationalId || '').trim(),
+        nationalId,
         isMinor: Boolean(body.isMinor),
         guardianName: body.guardianName ? String(body.guardianName).trim() : null,
         guardianConsent: Boolean(body.guardianConsent),
@@ -848,47 +852,34 @@ export async function handleVesoApiRequest<T>(
       }
       throw new Error(mapFirebaseAuthError(err));
     }
-    // Firebase Auth rotates the ID token on password change; refresh before writing to Firestore.
-    await fbUser.getIdToken(true).catch(() => undefined);
-    const now = nowIso();
-    let user: PublicUser;
-    try {
-      await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
-        mustChangePassword: false,
-        tempPasswordIssuedAt: null,
-        tempPasswordExpiresAt: null,
-        updatedAt: now,
-      });
-      const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
-      user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
-    } catch (err) {
-      // Retry once after an explicit token reload if rules saw a stale token during rotation.
-      const msg = err instanceof Error ? err.message : '';
-      if (/permission/i.test(msg)) {
-        await fbUser.getIdToken(true).catch(() => undefined);
-        try {
-          await updateDoc(doc(firestoreDb, 'users', fbUser.uid), {
-            mustChangePassword: false,
-            tempPasswordIssuedAt: null,
-            tempPasswordExpiresAt: null,
-            updatedAt: now,
-          });
-          const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
-          user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
-        } catch (retryErr) {
-          console.warn('[VESO update-password metadata]', retryErr);
-          const fallback = await loadOrCreateUserProfile(fbUser);
-          user = {
-            ...fallback,
-            mustChangePassword: false,
-            tempPasswordIssuedAt: null,
-            tempPasswordExpiresAt: null,
-            updatedAt: now,
-          };
-        }
-      } else {
-        throw err;
-      }
+    // Firebase Auth rotates the ID token on password change; refresh before calling the API.
+    const idToken = await fbUser.getIdToken(true);
+    // El flag mustChangePassword lo limpia el servidor con el Admin SDK, no el cliente.
+    // Si esta llamada falla NO se silencia: un éxito falso deja al usuario con el modal
+    // obligatorio en cada inicio de sesión.
+    const completeRes = await fetch('/api/password-reset/complete-change', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ newPassword }),
+    }).catch(() => null);
+    if (!completeRes) {
+      throw new Error(
+        'Tu contraseña se cambió, pero no pudimos confirmar el paso con el servidor de VESO (sin conexión). Vuelve a intentarlo o escribe por WhatsApp a recepción.'
+      );
+    }
+    const completeBody = (await completeRes.json().catch(() => ({}))) as { error?: string };
+    if (!completeRes.ok) {
+      throw new Error(
+        completeBody?.error ||
+          'Tu contraseña se cambió, pero el servidor no pudo cerrar el cambio obligatorio. Vuelve a intentarlo o escribe por WhatsApp a recepción.'
+      );
+    }
+    const refreshed = await getDoc(doc(firestoreDb, 'users', fbUser.uid));
+    const user = refreshed.exists() ? (refreshed.data() as PublicUser) : await loadOrCreateUserProfile(fbUser);
+    if (user.mustChangePassword) {
+      throw new Error(
+        'Tu contraseña se cambió, pero el cambio obligatorio no quedó registrado. Vuelve a intentarlo o escribe por WhatsApp a recepción.'
+      );
     }
     cachedUserProfile = user;
     await logAudit(user, 'cambio_password', 'user', user.id, `Contraseña actualizada por ${user.username}`).catch(() => undefined);
