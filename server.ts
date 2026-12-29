@@ -3421,6 +3421,11 @@ async function startServer() {
     );
     app.get('*', (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
+      // En Cloud Run este contenedor es solo la API: el frontend lo sirve Netlify.
+      if (!fs.existsSync(indexFile)) {
+        res.status(404).json({ error: 'Recurso no encontrado.' });
+        return;
+      }
       if (req.path === '/escaner' || req.path.startsWith('/escaner/')) {
         try {
           const html = injectScannerManifest(fs.readFileSync(indexFile, 'utf8'));
