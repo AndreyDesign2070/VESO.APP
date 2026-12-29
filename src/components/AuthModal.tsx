@@ -345,7 +345,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] p-4 text-xs leading-relaxed text-[#412a56]">
                 <p className="font-bold">Siguiente paso:</p>
                 <p className="mt-1">
-                  Un <strong>Gerente o Admin</strong> confirmará tu identidad y consentimiento (por WhatsApp o en recepción) y te entregará una clave temporal única tipo <strong>VESO-XXXXXX</strong> válida por <strong>24 horas</strong>. Apenas entres, podrás crear tu contraseña personal definitiva.
+                  Un <strong>Gerente o Admin</strong> confirmará tu identidad y consentimiento (por WhatsApp o en recepción) y te entregará una clave temporal única tipo <strong>VESO-XXXX-XXXX</strong> válida por <strong>24 horas</strong>. Apenas entres, podrás crear tu contraseña personal definitiva.
                 </p>
               </div>
               {config.contactWhatsapp && (
@@ -376,7 +376,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ) : (
             <form onSubmit={handleRequestPasswordReset} className="mt-5 space-y-4">
               <p className="rounded-xl border border-[#ffb5c0]/80 bg-[#fff0f3] px-3.5 py-2.5 text-xs leading-relaxed text-[#412a56]">
-                No necesitas iniciar sesión. Ingresa tu <strong>usuario</strong> y tu <strong>cédula</strong>; nuestro equipo confirmará tu consentimiento y te enviará una clave temporal única (<strong>VESO-XXXXXX</strong>) válida por 24 horas.
+                No necesitas iniciar sesión. Ingresa tu <strong>usuario</strong> y tu <strong>cédula</strong>; nuestro equipo confirmará tu consentimiento y te enviará una clave temporal única (<strong>VESO-XXXX-XXXX</strong>) válida por 24 horas.
               </p>
               <div>
                 <label className="block text-xs font-semibold text-[#412a56]">Usuario *</label>

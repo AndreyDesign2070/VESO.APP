@@ -541,7 +541,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 </h3>
                 <p className="text-[11px] text-[#1d1822]/70">
                   {canApproveResets
-                    ? 'Verifica cédula y consentimiento con el paciente antes de generar la clave temporal (VESO-XXXXXX, 24 h).'
+                    ? 'Verifica cédula y consentimiento con el paciente antes de generar la clave temporal (VESO-XXXX-XXXX, 24 h).'
                     : 'Puedes ver y avisar a Gerencia/Admin para aprobar las solicitudes verificadas.'}
                 </p>
               </div>
@@ -1137,7 +1137,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
               </button>
             </div>
             <p className="rounded-xl bg-[#fff0f3] px-3 py-2 text-xs text-[#412a56]">
-              Se generará una clave única tipo <strong>VESO-XXXXXX</strong> válida por <strong>24 horas</strong> y de <strong>un solo uso</strong>. El paciente estará obligado a cambiarla al entrar.
+              Se generará una clave única tipo <strong>VESO-XXXX-XXXX</strong> válida por <strong>24 horas</strong> y de <strong>un solo uso</strong>. El paciente estará obligado a cambiarla al entrar.
             </p>
             {approveError && (
               <div className="rounded-xl border border-[#e290a5] bg-[#fdf4f6] px-3 py-2 text-xs font-semibold text-[#412a56]">
