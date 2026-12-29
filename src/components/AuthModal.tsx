@@ -42,6 +42,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [regNationalId, setRegNationalId] = useState('');
   const [password, setPassword] = useState('');
   const [isMinor, setIsMinor] = useState(false);
   const [guardianName, setGuardianName] = useState('');
@@ -50,7 +51,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [acceptedDataHandling, setAcceptedDataHandling] = useState(false);
   const [formResponses, setFormResponses] = useState<Record<string, string>>({});
 
-  const requiredDynamicFilled = registrationFields.every((fld) =>
+  // La cédula es un campo fijo del registro de pacientes (no editable desde el panel).
+  const normalizeCedula = (raw: string) => raw.replace(/\D/g, '').slice(0, 10);
+  const regCedulaDigits = normalizeCedula(regNationalId);
+  const dynamicRegistrationFields = registrationFields.filter((fld) => fld.key !== 'cedula');
+  const requiredDynamicFilled = dynamicRegistrationFields.every((fld) =>
     !fld.required || Boolean((formResponses[fld.key] || '').trim())
   );
   const minorValid = !isMinor || (guardianName.trim().length >= 2 && guardianConsent);
@@ -58,6 +63,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     username.trim().length >= 3 &&
     fullName.trim().length >= 2 &&
     phone.trim().length >= 6 &&
+    regCedulaDigits.length === 10 &&
     password.length >= 6 &&
     requiredDynamicFilled &&
     minorValid &&
@@ -129,6 +135,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Para menores de edad se requiere nombre y autorización expresa del representante.');
       return;
     }
+    const cedula = normalizeCedula(regNationalId);
+    if (cedula.length !== 10) {
+      setError('La cédula debe tener exactamente 10 dígitos.');
+      return;
+    }
     setLoading(true);
     try {
       const diseasesRaw = formResponses.enfermedades || '';
@@ -146,7 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           fullName,
           email: '',
           phone,
-          nationalId: formResponses.cedula || '',
+          nationalId: cedula,
           password,
           isMinor,
           guardianName: isMinor ? guardianName : undefined,
@@ -154,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           acceptedPolicies: true,
           acceptedDataHandling: true,
           diseases,
-          formResponses,
+          formResponses: { ...formResponses, cedula },
         }),
       });
       setAuthToken(res.token);
@@ -472,6 +483,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold text-[#412a56]">Número de cédula *</label>
+              <input
+                type="text"
+                required
+                inputMode="numeric"
+                maxLength={10}
+                value={regNationalId}
+                onChange={(e) => setRegNationalId(normalizeCedula(e.target.value))}
+                placeholder="Ej: 1712345678"
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm focus:border-[#412a56] focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-[#1d1822]/60">10 dígitos. La necesitas para recuperar tu clave.</p>
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold text-[#412a56]">Contraseña (mín. 6) *</label>
               <PasswordInput
                 required
@@ -485,7 +511,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
 
             {/* Campos dinámicos editables desde el panel de administración */}
-            {registrationFields.map((fld) => {
+            {dynamicRegistrationFields.map((fld) => {
               const isDiseases = fld.key === 'enfermedades';
               const isSkin = fld.key === 'tipoPiel';
               const resolvedOptions = isDiseases

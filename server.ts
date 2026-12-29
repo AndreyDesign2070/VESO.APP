@@ -625,6 +625,11 @@ app.post('/api/auth/register-patient', (req, res) => {
     res.status(400).json({ error: 'Para menores de edad se requiere nombre y permiso explícito del representante.' });
     return;
   }
+  const cedulaDigits = String(d.nationalId || d.formResponses?.cedula || '').replace(/\D/g, '');
+  if (cedulaDigits.length !== 10) {
+    res.status(400).json({ error: 'La cédula debe tener exactamente 10 dígitos.' });
+    return;
+  }
   const db = getDb();
   const uname = d.username.trim().toUpperCase();
   const normalizedEmail = (d.email || '').trim().toLowerCase();
@@ -635,7 +640,7 @@ app.post('/api/auth/register-patient', (req, res) => {
     res.status(409).json({ error: 'Ya existe un usuario registrado con ese nombre de usuario.' });
     return;
   }
-  const formCedula = (d.formResponses?.cedula || d.nationalId || '').trim();
+  const formCedula = cedulaDigits;
   if (formCedula && findUserByNationalId(db, formCedula)) {
     res.status(409).json({ error: 'Ya existe una cuenta registrada con este número de cédula.' });
     return;
