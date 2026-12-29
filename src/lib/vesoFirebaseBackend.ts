@@ -1853,14 +1853,14 @@ export async function handleVesoApiRequest<T>(
       throw new Error('No tienes permiso para restablecer la contraseña de este rol.');
     }
 
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
     let suffix = '';
-    const randBytes = new Uint8Array(6);
+    const randBytes = new Uint8Array(8);
     crypto.getRandomValues(randBytes);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       suffix += chars[randBytes[i] % chars.length];
     }
-    const provisionalPassword = `VESO-${suffix}`;
+    const provisionalPassword = `VESO-${suffix.slice(0, 4)}-${suffix.slice(4)}`;
     const targetEmail =
       target.email && target.email.includes('@')
         ? target.email.toLowerCase()
