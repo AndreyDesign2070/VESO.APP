@@ -718,7 +718,9 @@ const updatePasswordSchema = z.object({
   newPassword: z.string().min(6).max(128),
 });
 
-app.post('/api/auth/update-password', (req, res) => {
+// Ruta cerrada: antes permitia cambiar la clave del almacen viejo solo con usuario + cedula,
+// sin sesion. La app ya no la usa (el cliente la intercepta y trabaja contra Firebase).
+app.post('/api/auth/update-password', requireAuth, (req, res) => {
   if (!applyRateLimit(req, res, 'update_pwd', 8, 60_000)) return;
   const parsed = updatePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
