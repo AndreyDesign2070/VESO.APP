@@ -89,10 +89,18 @@ function usernameToSyntheticEmail(username: string): string {
   return `${clean || 'usuario'}@usuarios.vesointegral.app`;
 }
 
+// Alfabeto sin ambiguedad: sin vocales, sin 0/O y sin 1/I/L (31 simbolos).
+// Se dicta y se escribe a mano sin confusiones.
+const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
 function generateTemporaryPassword(): string {
-  // Cryptographically random VESO-XXXXXX (6 digits, 1,000,000 combinations, single-use + 24h expiry).
-  const digits = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  return `VESO-${digits}`;
+  // Cryptographically random VESO-XXXX-XXXX (8 chars, 31^8 = ~8.5e11 combinations),
+  // single-use + 24 h expiry.
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += TEMP_PASSWORD_ALPHABET[crypto.randomInt(0, TEMP_PASSWORD_ALPHABET.length)];
+  }
+  return `VESO-${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
 function isProtectedSuperAdmin(user: Partial<FirestoreUserDoc>, docId?: string): boolean {
@@ -333,7 +341,7 @@ export function registerPasswordResetRoutes(
       res.json({
         enabled: true,
         projectId: cfg.projectId,
-        format: 'VESO-XXXXXX',
+        format: 'VESO-XXXX-XXXX',
         expiryHours: 24,
       });
     } catch {
@@ -435,7 +443,7 @@ export function registerPasswordResetRoutes(
     }
   });
 
-  // 3. Staff approve request (or direct reset from Editar paciente) -> generates VESO-XXXXXX
+  // 3. Staff approve request (or direct reset from Editar paciente) -> generates VESO-XXXX-XXXX
   app.post('/api/password-reset/approve', async (req, res) => {
     if (!applyRateLimit(req, res, 'pwd_reset_approve', 15, 60_000)) return;
     const parsed = approveSchema.safeParse(req.body);
@@ -465,9 +473,24 @@ export function registerPasswordResetRoutes(
           res.status(404).json({ error: 'Solicitud no encontrada.' });
           return;
         }
-        const reqData = reqSnap.data() as { userId?: string; status?: string };
+        const reqData = reqSnap.data() as {
+          userId?: string;
+          status?: string;
+          requestExpiresAt?: string;
+        };
         if (reqData.status !== 'pending') {
           res.status(409).json({ error: 'Esta solicitud ya fue procesada anteriormente.' });
+          return;
+        }
+        // La solicitud caduca a las 48 h (requestExpiresAt). Antes no se validaba.
+        const reqExpiresMs = Date.parse(String(reqData.requestExpiresAt || ''));
+        if (Number.isFinite(reqExpiresMs) && Date.now() > reqExpiresMs) {
+          await reqDocRef
+            .update({ status: 'expired', reviewedAt: new Date().toISOString() })
+            .catch(() => undefined);
+          res.status(409).json({
+            error: 'Esta solicitud venció (48 horas). Pide al paciente que envíe una nueva.',
+          });
           return;
         }
         targetDocId = String(reqData.userId || '');
@@ -513,7 +536,7 @@ export function registerPasswordResetRoutes(
         return;
       }
 
-      // Generate cryptographically random VESO-XXXXXX password (never saved in plaintext!)
+      // Generate cryptographically random VESO-XXXX-XXXX password (never saved in plaintext!)
       const temporaryPassword = generateTemporaryPassword();
       const nowMs = Date.now();
       const now = new Date(nowMs).toISOString();
