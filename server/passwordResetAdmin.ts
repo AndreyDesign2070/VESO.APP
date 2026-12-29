@@ -11,6 +11,7 @@ type UserRole = 'superadmin' | 'admin' | 'gerente' | 'empleado' | 'colaborador' 
 
 interface FirebaseAppletConfig {
   projectId: string;
+  apiKey?: string;
   firestoreDatabaseId?: string;
 }
 
@@ -700,6 +701,76 @@ export function registerPasswordResetRoutes(
         return;
       }
       console.error('[VESO pwd-reset approve]', err instanceof Error ? err.message : err);
+      const mapped = mapAdminError(err);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  });
+
+  // 3b. Cierre del cambio obligatorio de contraseña.
+  // El cliente ya cambió la clave en Firebase Auth; el servidor limpia el flag con el Admin SDK
+  // (el cliente no puede garantizarlo: si esa escritura falla, el paciente ve el modal obligatorio
+  // en cada inicio de sesión). Antes de cerrar el paso se verifica que la clave nueva funcione.
+  const completeChangeSchema = z.object({
+    newPassword: z.string().min(6).max(128),
+  });
+
+  app.post('/api/password-reset/complete-change', async (req, res) => {
+    if (!applyRateLimit(req, res, 'pwd-complete-change', 15, 60_000)) return;
+    const parsed = completeChangeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+      return;
+    }
+    try {
+      const { db, auth, config } = getAdminServices();
+      const authHeader = req.headers.authorization || '';
+      if (!authHeader.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Debes iniciar sesión para continuar.' });
+        return;
+      }
+      const idToken = authHeader.slice('Bearer '.length).trim();
+      const decoded = await auth.verifyIdToken(idToken);
+      const email = decoded.email;
+      if (!email) {
+        res.status(400).json({
+          error: 'Tu cuenta no tiene correo interno configurado. Pide a recepción que complete el cambio.',
+        });
+        return;
+      }
+      if (config.apiKey) {
+        const verifyRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(config.apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password: parsed.data.newPassword, returnSecureToken: false }),
+          }
+        );
+        if (!verifyRes.ok) {
+          res.status(400).json({ error: 'No pudimos verificar tu nueva contraseña. Vuelve a intentar el cambio.' });
+          return;
+        }
+      }
+      const userRef = db.collection('users').doc(decoded.uid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) {
+        res.status(404).json({ error: 'No encontramos tu ficha de usuario. Escribe por WhatsApp a recepción.' });
+        return;
+      }
+      await userRef.update({
+        mustChangePassword: false,
+        tempPasswordIssuedAt: null,
+        tempPasswordExpiresAt: null,
+        updatedAt: new Date().toISOString(),
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (statusCode) {
+        res.status(statusCode).json({ error: (err as Error).message });
+        return;
+      }
+      console.error('[VESO pwd-reset complete-change]', err instanceof Error ? err.message : err);
       const mapped = mapAdminError(err);
       res.status(mapped.status).json({ error: mapped.message });
     }
