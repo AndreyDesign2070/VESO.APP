@@ -7,6 +7,7 @@ import {
   Trash2,
   Cloud,
   CheckCircle2,
+  AlertTriangle,
   Share2,
   Pencil,
   X,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget, uploadMediaFile } from '../lib/api';
 import { saveCachedMediaConfig } from '../lib/pwa';
+import { connectDrive, errorMessage, saveDriveSettings } from '../lib/vesoDriveSettings';
 import type {
   CollaboratorPartner,
   ComboPackage,
@@ -108,6 +110,14 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [valuesText, setValuesText] = useState(() => (config.values || []).join(', '));
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackKind, setFeedbackKind] = useState<'ok' | 'error'>('ok');
+  const [driveFeedback, setDriveFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [driveSavedUrl, setDriveSavedUrl] = useState<string>(() => (config.driveScriptUrl || '').trim());
+
+  const showFeedback = (text: string, kind: 'ok' | 'error' = 'ok') => {
+    setFeedbackKind(kind);
+    setFeedback(text);
+  };
   const [uploadDims, setUploadDims] = useState<Record<string, string>>({});
   const [driveItems, setDriveItems] = useState<DriveLinkItem[]>([]);
   const [showScriptGuide, setShowScriptGuide] = useState(false);
@@ -170,6 +180,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             driveScriptUrl: res.config.driveScriptUrl || '',
             driveFolderUrls: res.config.driveFolderUrls || {},
           });
+          setDriveSavedUrl((res.config.driveScriptUrl || '').trim());
           setValuesText((res.config.values || []).join(', '));
         }
       })
@@ -208,9 +219,9 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         giftCardImageUrl: merged.giftCardImageUrl || '',
       });
       refreshCatalog();
-      setFeedback('Cambios guardados y aplicados en toda la aplicación.');
+      showFeedback('Cambios guardados y aplicados en toda la aplicación.');
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudo guardar.');
+      showFeedback(errorMessage(err, 'No se pudo guardar.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -297,19 +308,57 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setDriveItems(res.items || []);
   };
 
-  const handleConnectDriveUrl = async () => {
-    if (!draft.driveScriptUrl?.trim()) {
-      setFeedback('Pega primero la URL de Google Apps Script terminada en /exec.');
-      return;
-    }
+  const handleSaveDriveUrl = async () => {
     setSaving(true);
-    setFeedback(null);
+    setDriveFeedback(null);
     try {
-      const res = await apiRequest<{ ok: boolean; config: SiteConfig; urls: Record<string, string>; importedCount?: number }>('/api/drive/connect', {
-        method: 'POST',
-        retries: 0,
-        body: JSON.stringify({ scriptUrl: draft.driveScriptUrl.trim() }),
+      const saved = await saveDriveSettings(apiRequest, {
+        ownerEmail: draft.driveOwnerEmail,
+        scriptUrl: draft.driveScriptUrl,
       });
+      setDraft((prev) => ({ ...prev, driveOwnerEmail: saved.ownerEmail, driveScriptUrl: saved.scriptUrl }));
+      setDriveSavedUrl(saved.scriptUrl);
+      setDriveFeedback({
+        kind: 'ok',
+        text: 'URL guardada. Ya queda en la configuración de la app, aunque todavía no se hayan creado las carpetas en Drive.',
+      });
+    } catch (err) {
+      setDriveFeedback({ kind: 'error', text: errorMessage(err, 'No se pudo guardar la URL.') });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConnectDriveUrl = async () => {
+    setSaving(true);
+    setDriveFeedback(null);
+    try {
+      // Primero se guarda la URL; solo después se intenta crear las carpetas.
+      const outcome = await connectDrive(apiRequest, {
+        ownerEmail: draft.driveOwnerEmail,
+        scriptUrl: draft.driveScriptUrl,
+      });
+      setDriveSavedUrl(outcome.settings.scriptUrl);
+      if (!outcome.connected) {
+        setDraft((prev) => ({
+          ...prev,
+          driveOwnerEmail: outcome.settings.ownerEmail,
+          driveScriptUrl: outcome.settings.scriptUrl,
+        }));
+        setDriveFeedback({
+          kind: 'error',
+          text: `La URL quedó guardada, pero Google Drive no confirmó la vinculación: ${
+            outcome.error || 'el Apps Script no respondió'
+          }. Revisa que esté implementado como Aplicación web con acceso "Cualquier usuario" y vuelve a pulsar "Vincular y crear carpetas".`,
+        });
+        return;
+      }
+      const res = outcome.result as {
+        ok: boolean;
+        config: SiteConfig;
+        urls: Record<string, string>;
+        importedCount?: number;
+      };
       setDraft({
         ...res.config,
         heroBannerImageUrl: res.config.heroBannerImageUrl || '',
@@ -321,13 +370,18 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       });
       await refreshDriveItems();
       refreshCatalog();
-      setFeedback(
-        `¡Google Drive vinculado! Carpetas y hojas listas${
+      setDriveFeedback({
+        kind: 'ok',
+        text: `¡Google Drive vinculado! Carpetas y hojas listas${
           res.importedCount ? ` y ${res.importedCount} archivo(s) traídos automáticamente desde Drive.` : '.'
-        }`
-      );
+        }`,
+      });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudo vincular con Google Drive.');
+      // Solo se llega aquí si la URL ni siquiera se pudo guardar (validación o escritura rechazada).
+      setDriveFeedback({
+        kind: 'error',
+        text: errorMessage(err, 'No se pudo guardar la URL ni vincular Google Drive.'),
+      });
     } finally {
       setSaving(false);
     }
@@ -350,7 +404,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         `Archivos de Drive actualizados: ${res.totalCount} archivo(s) visibles en la app (${res.importedCount} nuevo(s)).`
       );
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudieron leer los archivos de Drive.');
+      setDriveFeedback({ kind: 'error', text: errorMessage(err, 'No se pudieron leer los archivos de Drive.') });
     } finally {
       setSaving(false);
     }
@@ -379,10 +433,14 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       });
       setDriveItems([]);
       setShowResetDriveConfirm(false);
+      setDriveSavedUrl('');
       refreshCatalog();
-      setFeedback('Enlaces anteriores eliminados. Todo quedó limpio y listo para volver a vincular tu Google Drive desde cero.');
+      setDriveFeedback({
+        kind: 'ok',
+        text: 'Enlaces anteriores eliminados. Todo quedó limpio y listo para volver a vincular tu Google Drive desde cero.',
+      });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudo limpiar la vinculación de Drive.');
+      setDriveFeedback({ kind: 'error', text: errorMessage(err, 'No se pudo limpiar la vinculación de Drive.') });
     } finally {
       setSaving(false);
     }
@@ -400,11 +458,12 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       }>('/api/drive/sync-now', { method: 'POST', retries: 0 });
       setDraft((prev) => ({ ...prev, driveLastSyncAt: res.driveLastSyncAt, driveLastSyncError: null }));
       await refreshDriveItems();
-      setFeedback(
-        `Sincronización completa: ${res.patientsSynced} paciente(s), ${res.trackingSynced} seguimiento(s) y ${res.filesSynced} archivo(s) de Drive sincronizados.`
-      );
+      setDriveFeedback({
+        kind: 'ok',
+        text: `Sincronización completa: ${res.patientsSynced} paciente(s), ${res.trackingSynced} seguimiento(s) y ${res.filesSynced} archivo(s) de Drive sincronizados.`,
+      });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudo sincronizar ahora.');
+      setDriveFeedback({ kind: 'error', text: errorMessage(err, 'No se pudo sincronizar ahora.') });
     } finally {
       setSaving(false);
     }
@@ -760,8 +819,16 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       </div>
 
       {feedback && (
-        <div className="flex items-center gap-2 rounded-2xl bg-[#412a56] px-4 py-3 text-sm font-semibold text-white">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#e290a5]" />
+        <div
+          className={`flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold ${
+            feedbackKind === 'error' ? 'border border-[#d9534f] bg-[#fdeceb] text-[#8a2b26]' : 'bg-[#412a56] text-white'
+          }`}
+        >
+          {feedbackKind === 'error' ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#d9534f]" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#e290a5]" />
+          )}
           <span>{feedback}</span>
         </div>
       )}
@@ -1679,7 +1746,9 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <h3 className="text-base font-bold">Google Drive en tiempo real (por URL)</h3>
                 <p className="text-xs text-white/80">
                   {draft.driveScriptUrl
-                    ? `Vinculado · Cuenta: ${draft.driveOwnerEmail || 'vesodermat.app@gmail.com'}`
+                    ? `${
+                        draft.driveRootFolderId ? 'Vinculado' : 'URL guardada, sin verificar'
+                      } · Cuenta: ${draft.driveOwnerEmail || 'vesodermat.app@gmail.com'}`
                     : `Pendiente de vincular · Cuenta: ${draft.driveOwnerEmail || 'vesodermat.app@gmail.com'}`}
                 </p>
                 {draft.driveLastSyncAt && (
@@ -1707,6 +1776,23 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               </button>
             </div>
           </div>
+
+          {driveFeedback && (
+            <div
+              className={`flex items-start gap-2 rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
+                driveFeedback.kind === 'error'
+                  ? 'border-[#d9534f] bg-[#fdeceb] text-[#8a2b26]'
+                  : 'border-[#8bbf9f] bg-[#eef7f1] text-[#235b3a]'
+              }`}
+            >
+              {driveFeedback.kind === 'error' ? (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              <span>{driveFeedback.text}</span>
+            </div>
+          )}
 
           {draft.driveLastSyncError && (
             <div className="rounded-2xl border border-[#e290a5] bg-[#fdf4f6] px-4 py-2.5 text-xs font-semibold text-[#412a56]">
@@ -1759,6 +1845,15 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             >
               <FolderOpen className="h-4 w-4 text-[#e290a5]" />
               {saving ? 'Vinculando…' : 'Vincular y crear carpetas'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveDriveUrl}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#412a56] bg-white px-4 text-xs font-semibold text-[#412a56] cursor-pointer disabled:opacity-60"
+            >
+              <Save className="h-4 w-4 text-[#e290a5]" />
+              {saving ? 'Guardando…' : 'Guardar URL'}
             </button>
             <button
               type="button"
