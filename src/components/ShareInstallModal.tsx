@@ -79,10 +79,11 @@ export const ShareInstallModal: React.FC<ShareInstallModalProps> = ({
           </div>
           <p className="mt-3 flex items-center gap-1.5 text-sm font-bold text-[#412a56]">
             <Smartphone className="h-4 w-4 text-[#e290a5]" />
-            QR de instalación directa
+            QR para agregar el icono
           </p>
           <p className="mt-1 max-w-xs text-xs text-[#1d1822]/75">
-            Al escanear este QR con la cámara del celular se abrirá el instalador para crear el icono directo en pantalla.
+            Al escanear este QR se abren los pasos para agregar el icono a la pantalla de inicio: en iPhone desde
+            Safari (Compartir → Agregar a pantalla de inicio) y en Android con un toque.
           </p>
         </div>
 
@@ -119,7 +120,7 @@ export const ShareInstallModal: React.FC<ShareInstallModalProps> = ({
 
         <p className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#412a56]/75">
           <Download className="h-3.5 w-3.5 text-[#e290a5]" />
-          Funciona en Android y iPhone (Safari / Chrome)
+          Funciona en Android (Chrome) y en iPhone (Safari)
         </p>
       </div>
     </div>

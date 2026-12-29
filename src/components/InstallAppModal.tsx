@@ -1,7 +1,65 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Share, PlusSquare, Smartphone, Monitor, X, CheckCircle2, Copy, Check } from 'lucide-react';
+import {
+  ArrowUp,
+  Bookmark,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Monitor,
+  PlusSquare,
+  Smartphone,
+  SquareStack,
+  X,
+} from 'lucide-react';
 import { usePWAInstall } from '../lib/pwa';
+
+/** Icono real de Compartir de Safari: cuadro con la flecha hacia arriba saliendo de él. */
+const IosShareGlyph: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.7}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M12 3.2v10.6" />
+    <path d="M8.6 6.4 12 3l3.4 3.4" />
+    <path d="M7.2 10.2H5.9A1.6 1.6 0 0 0 4.3 11.8v7.4a1.6 1.6 0 0 0 1.6 1.6h12.2a1.6 1.6 0 0 0 1.6-1.6v-7.4a1.6 1.6 0 0 0-1.6-1.6h-1.3" />
+  </svg>
+);
+
+/** Recorte de la barra de Safari con el botón Compartir señalado. */
+const SafariShareBar: React.FC = () => (
+  <div
+    className="mt-2.5 rounded-xl border border-[#e5dce9] bg-white px-2.5 pb-2 pt-2.5"
+    role="img"
+    aria-label="Barra de Safari con el botón Compartir resaltado en el centro"
+  >
+    <div className="grid grid-cols-5 items-center justify-items-center rounded-lg bg-[#f2eef5] py-2 text-[#412a56]/55">
+      <ChevronLeft className="h-4 w-4" />
+      <ChevronRight className="h-4 w-4 opacity-40" />
+      <span className="relative flex h-8 w-8 items-center justify-center">
+        <span className="absolute inset-0 rounded-full bg-[#ffb5c0] ring-2 ring-[#e290a5]" />
+        <IosShareGlyph className="relative h-4 w-4 text-[#412a56]" />
+      </span>
+      <Bookmark className="h-4 w-4" />
+      <SquareStack className="h-4 w-4" />
+    </div>
+    <div className="mt-1 grid grid-cols-5 items-center justify-items-center">
+      <span className="col-start-3 flex flex-col items-center text-[#e290a5]">
+        <ArrowUp className="h-3.5 w-3.5 animate-bounce" />
+        <span className="text-[10px] font-bold leading-none">Compartir</span>
+      </span>
+    </div>
+  </div>
+);
 
 interface InstallAppButtonProps {
   label?: string;
@@ -61,6 +119,12 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
   };
 
   const openConfirmModal = () => {
+    // En iPhone/iPad Apple no expone ninguna API de instalación (no existe
+    // beforeinstallprompt en Safari): ir directo a los pasos, sin confirmación.
+    if (isIOS) {
+      setStep('guide');
+      return;
+    }
     setStep('confirm');
   };
 
@@ -194,10 +258,16 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
                     {isIOS && !isIOSSafari && (
                       <div className="rounded-2xl border border-[#e290a5] bg-[#fff0f3] p-3.5 text-xs text-[#412a56] space-y-2">
                         <p className="font-bold">
-                          Estás dentro de {isInAppBrowser ? 'otra app (WhatsApp / Instagram)' : 'otro navegador'}.
+                          {isInAppBrowser ? 'Aquí no se puede crear el icono' : 'Abre este enlace en Safari'}
                         </p>
                         <p>
-                          En iPhone y iPad, Apple solo permite crear el icono abriendo este enlace en <strong>Safari</strong>.
+                          {isInAppBrowser
+                            ? 'Estás dentro de WhatsApp, Instagram, Facebook o TikTok, y esas apps no tienen la opción Agregar a pantalla de inicio.'
+                            : 'En iPhone y iPad, Apple solo permite crear el icono desde Safari.'}
+                        </p>
+                        <p>
+                          1. Copia el enlace. 2. Ábrelo en <strong>Safari</strong>. 3. Toca{' '}
+                          <strong>Crear icono</strong> otra vez y sigue los 3 pasos.
                         </p>
                         <button
                           type="button"
@@ -214,25 +284,55 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
                       <div className="rounded-2xl bg-[#fdf4f6] p-3.5">
                         <p className="flex items-center gap-2 text-sm font-bold text-[#412a56]">
                           <Smartphone className="h-4 w-4 text-[#e290a5]" />
-                          iPhone y iPad (Safari)
+                          {isInAppBrowser || !isIOSSafari
+                            ? 'Cuando ya estés en Safari'
+                            : 'iPhone y iPad (Safari)'}
                         </p>
-                        <ol className="mt-2 space-y-1.5 text-xs sm:text-sm text-[#1d1822]/85">
+
+                        <SafariShareBar />
+
+                        <ol className="mt-3 space-y-2 text-xs sm:text-sm text-[#1d1822]/85">
                           <li className="flex items-start gap-2">
-                            <Share className="mt-0.5 h-4 w-4 shrink-0 text-[#412a56]" />
-                            <span>1. Toca el botón <strong>Compartir</strong> en la barra de Safari.</span>
+                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#412a56] text-[10px] font-bold text-white">
+                              1
+                            </span>
+                            <span className="leading-snug">
+                              Toca <strong>Compartir</strong>{' '}
+                              <IosShareGlyph className="mb-0.5 inline-block h-4 w-4 align-middle text-[#412a56]" /> en la
+                              barra de abajo de Safari.
+                            </span>
                           </li>
                           <li className="flex items-start gap-2">
-                            <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-[#412a56]" />
-                            <span>2. Desliza y elige <strong>Agregar a pantalla de inicio</strong>.</span>
+                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#412a56] text-[10px] font-bold text-white">
+                              2
+                            </span>
+                            <span className="leading-snug">
+                              <PlusSquare className="mb-0.5 mr-1 inline-block h-4 w-4 align-middle text-[#412a56]" />
+                              Desliza la lista y elige <strong>Agregar a pantalla de inicio</strong>.
+                            </span>
                           </li>
                           <li className="flex items-start gap-2">
-                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#412a56]" />
-                            <span>
-                              3. Pulsa <strong>Agregar</strong> y el icono de{' '}
-                              {isCollaboratorOnly ? 'VESO QR (solo colaborador)' : appTitle} quedará listo.
+                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#412a56] text-[10px] font-bold text-white">
+                              3
+                            </span>
+                            <span className="leading-snug">
+                              <CheckCircle2 className="mb-0.5 mr-1 inline-block h-4 w-4 align-middle text-[#412a56]" />
+                              Pulsa <strong>Agregar</strong> y el icono de{' '}
+                              {isCollaboratorOnly ? 'VESO QR (solo colaborador)' : appTitle} queda en tu pantalla.
                             </span>
                           </li>
                         </ol>
+
+                        <p className="mt-2.5 rounded-xl bg-white/70 px-2.5 py-2 text-[11px] leading-snug text-[#412a56]/85">
+                          ¿No ves <strong>Agregar a pantalla de inicio</strong>? Toca <strong>Editar acciones</strong> al
+                          final de la lista y actívala.
+                        </p>
+                        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-[#412a56]">
+                          <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e290a5]" />
+                          <span>
+                            El icono queda como una app de verdad: abre a pantalla completa, sin la barra de Safari.
+                          </span>
+                        </p>
                       </div>
                     )}
 
