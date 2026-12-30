@@ -57,7 +57,7 @@ function getServices(): { db: Firestore; auth: Auth; bucketName: string } {
       : getFirestore(cachedApp);
   }
   if (!cachedAuth) cachedAuth = getAuth(cachedApp);
-  const bucketName = config.storageBucket || `${config.projectId}.firebasestorage.app`;
+  const bucketName = process.env.TREATMENT_PHOTOS_BUCKET || 'veso-treatment-photos';
   return { db: cachedDb, auth: cachedAuth, bucketName };
 }
 
