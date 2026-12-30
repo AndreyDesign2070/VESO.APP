@@ -220,6 +220,7 @@ export async function enableWebPush(): Promise<{ ok: boolean; message: string; s
   }
 
   let sub = await reg.pushManager.getSubscription();
+  if (sub) { sub = await renewIfKeyChanged(reg, sub); }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
@@ -241,6 +242,7 @@ export async function syncPushSubscriptionSilently(): Promise<void> {
     const reg = await getReadyServiceWorker();
     if (!reg) return;
     let sub = await reg.pushManager.getSubscription();
+  if (sub) { sub = await renewIfKeyChanged(reg, sub); }
     if (!sub) {
       const publicKey = await fetchVapidPublicKey();
       if (!publicKey) return;
@@ -278,4 +280,22 @@ export async function sendTestPush(): Promise<{ sent: number; removed: number }>
     tag: 'veso-test',
     testOnlySelf: true,
   });
+}
+
+async function renewIfKeyChanged(reg: ServiceWorkerRegistration, sub: PushSubscription): Promise<PushSubscription | null> {
+  const pk = await fetchVapidPublicKey();
+  if (!pk) return sub;
+  const want = urlBase64ToUint8Array(pk);
+  const raw = sub.options && sub.options.applicationServerKey ? (sub.options.applicationServerKey as ArrayBuffer) : null;
+  const cur = raw ? new Uint8Array(raw) : null;
+  const same = !!cur && cur.length === want.length && cur.every((v, i) => v === want[i]);
+  if (same) return sub;
+  const oldId = await endpointToStableId(sub.endpoint);
+  await sub.unsubscribe().catch(() => undefined);
+  try {
+    await deleteDoc(doc(firestoreDb, 'pushSubscriptions', oldId));
+  } catch {
+    // registro viejo: si no se puede borrar, no bloquea el alta nueva
+  }
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
 }
