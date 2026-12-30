@@ -52,6 +52,7 @@ import { syncPushSubscriptionSilently } from './lib/push';
 import { SplashScreen } from './components/SplashScreen';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
+import { PlanPaymentReminderModal } from './components/PlanPaymentReminderModal';
 import { CollaboratorMarquee } from './components/CollaboratorMarquee';
 import { DigitalCardPreview } from './components/DigitalCardPreview';
 import { AuthModal } from './components/AuthModal';
@@ -1697,6 +1698,9 @@ export default function App() {
         appTitle={config.appName}
         iconUrl={config.appIconUrl || '/pwa-192x192.png'}
       />
+
+      {/* Aviso de pago del plan activo: se calcula al abrir la app, una vez por día. */}
+      <PlanPaymentReminderModal plan={myActivePlan} />
 
       {/* Modal edición rápida de servicio y puntos desde pestaña Puntos */}
       {ptsEditing && (

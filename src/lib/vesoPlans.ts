@@ -113,3 +113,60 @@ export function planBadgeLabel(planName: string): string {
   const title = lower.charAt(0).toUpperCase() + lower.slice(1);
   return lower.startsWith('plan') ? clean : `Plan ${title}`;
 }
+
+/** Días de "fromISO" a "toISO" (positivo si toISO es futuro). 0 si alguna fecha no sirve. */
+export function planDaysBetween(fromISO: string, toISO: string): number {
+  const a = normalizePlanDate(fromISO);
+  const b = normalizePlanDate(toISO);
+  if (!a || !b) return Number.NaN;
+  const pa = a.split('-').map(Number);
+  const pb = b.split('-').map(Number);
+  const da = new Date(pa[0], pa[1] - 1, pa[2]).getTime();
+  const db = new Date(pb[0], pb[1] - 1, pb[2]).getTime();
+  return Math.round((db - da) / (24 * 60 * 60 * 1000));
+}
+
+export type PlanPaymentReminderKind = 'hoy' | 'manana' | 'en-3-dias';
+
+export interface PlanPaymentReminder {
+  kind: PlanPaymentReminderKind;
+  daysLeft: number;
+  planName: string;
+  planPrice: number;
+  dueDate: string;
+}
+
+/**
+ * Aviso de pago del plan activo del paciente.
+ * Solo para planes activos y solo cuando el próximo pago cae a 3 días, a 1 día o hoy.
+ * Se calcula al abrir la app: no hay proceso programado ni nada que se guarde en la base.
+ */
+export function planPaymentReminder(
+  rec: PlanRecord | null | undefined,
+  todayISO: string = planTodayISO()
+): PlanPaymentReminder | null {
+  if (!rec) return null;
+  if (effectivePlanStatus(rec, todayISO) !== 'activo') return null;
+  const dueDate = normalizePlanDate(rec.nextPaymentDate);
+  if (!dueDate) return null;
+  const daysLeft = planDaysBetween(todayISO, dueDate);
+  if (!Number.isFinite(daysLeft)) return null;
+  const kind: PlanPaymentReminderKind | null =
+    daysLeft === 0 ? 'hoy' : daysLeft === 1 ? 'manana' : daysLeft === 3 ? 'en-3-dias' : null;
+  if (!kind) return null;
+  return {
+    kind,
+    daysLeft,
+    planName: planBadgeLabel(rec.planName),
+    planPrice: Math.max(0, Number(rec.planPrice) || 0),
+    dueDate,
+  };
+}
+
+/** dd/mm/yyyy a partir de YYYY-MM-DD. */
+export function planDateLabel(iso: string): string {
+  const clean = normalizePlanDate(iso);
+  if (!clean) return '';
+  const [y, m, d] = clean.split('-');
+  return `${d}/${m}/${y}`;
+}
