@@ -49,6 +49,7 @@ import {
 } from './lib/pwa';
 import { showSystemNotification } from './lib/sound';
 import { syncPushSubscriptionSilently } from './lib/push';
+import { initDiag } from './lib/diag';
 import { SplashScreen } from './components/SplashScreen';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
@@ -73,6 +74,9 @@ import type {
   TreatmentProgressEntry,
 } from './lib/types';
 import { effectivePlanStatus, planBadgeLabel, type PlanRecord } from './lib/vesoPlans';
+
+// Secciones de datos que se pueden recargar por separado (recarga selectiva).
+type DataPart = 'giftCards' | 'bookings' | 'notifications' | 'treatment' | 'goals' | 'staffAgenda' | 'users' | 'services' | 'plans';
 
 // Carga diferida y código dividido por pantalla (reglas 27 y 29)
 const CollaboratorScannerPage = lazy(() => import('./components/CollaboratorScannerPage'));
@@ -199,6 +203,8 @@ export default function App() {
   const [allUsers, setAllUsers] = useState<PublicUser[]>([]);
   const [allServices, setAllServices] = useState<ServiceItem[]>([]);
   const [toast, setToast] = useState<{ title: string; body: string } | null>(null);
+  // Se incrementa cuando cambia un horario ocupado: solo refresca la fecha visible.
+  const [slotTick, setSlotTick] = useState(0);
 
   // Gestión de servicios/puntos directamente en la pestaña Puntos
   const [ptsNewSpecId, setPtsNewSpecId] = useState('');
@@ -247,6 +253,7 @@ export default function App() {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   useEffect(() => {
+    initDiag();
     registerVesoServiceWorker();
     applyDynamicManifest(
       scannerMode,
@@ -278,7 +285,7 @@ export default function App() {
     }
   }, []);
 
-  const loadProtectedData = useCallback(async (currentUser: PublicUser | null) => {
+  const loadProtectedData = useCallback(async (currentUser: PublicUser | null, parts?: DataPart[]) => {
     if (!currentUser) {
       setGiftCards([]);
       setPlanRecords([]);
@@ -295,43 +302,60 @@ export default function App() {
     const mgr = ['superadmin', 'admin', 'gerente'].includes(currentUser.role);
     const opr = mgr || currentUser.role === 'empleado';
     const stf = opr || currentUser.role === 'colaborador';
+    // Sin lista de partes se recarga todo (entrada y acciones del usuario).
+    // Con lista, solo se piden las secciones que cambiaron: una reserva ya no
+    // vuelve a leer puntos, gift cards, metas, usuarios ni servicios.
+    const want = (part: DataPart) => !parts || parts.includes(part);
+    const wantGc = want('giftCards') && currentUser.role !== 'colaborador';
+    const wantBok = want('bookings') && currentUser.role !== 'colaborador';
+    const wantNtf = want('notifications');
+    const wantTrt = want('treatment');
+    const wantGol = want('goals') && stf;
+    const wantAg = want('staffAgenda') && stf;
+    const wantUsr = want('users') && (opr || currentUser.role === 'colaborador');
+    const wantSrv = want('services') && mgr;
+    const wantPlans = want('plans');
 
     const [gcRes, bokRes, ntfRes, trtRes, golRes, agRes, usrRes, srvRes, planRes] = await Promise.all([
-      currentUser.role !== 'colaborador'
+      wantGc
         ? apiRequest<{ data: GiftCardRecord[] }>('/api/gift-cards?limit=50').catch(() => ({ data: [] }))
-        : Promise.resolve({ data: [] }),
-      currentUser.role !== 'colaborador'
+        : Promise.resolve(null),
+      wantBok
         ? apiRequest<{ data: BookingRecord[] }>('/api/bookings?limit=50').catch(() => ({ data: [] }))
-        : Promise.resolve({ data: [] }),
-      apiRequest<{ data: NotificationItem[]; presets: typeof notifPresets }>('/api/notifications?limit=40').catch(() => ({ data: [], presets: [] })),
-      apiRequest<{ data: TreatmentProgressEntry[] }>('/api/treatment-logs?limit=40').catch(() => ({ data: [] })),
-      stf
+        : Promise.resolve(null),
+      wantNtf
+        ? apiRequest<{ data: NotificationItem[]; presets: typeof notifPresets }>('/api/notifications?limit=40').catch(() => ({ data: [], presets: [] }))
+        : Promise.resolve(null),
+      wantTrt
+        ? apiRequest<{ data: TreatmentProgressEntry[] }>('/api/treatment-logs?limit=40').catch(() => ({ data: [] }))
+        : Promise.resolve(null),
+      wantGol
         ? apiRequest<{ items: GoalChecklistItem[] }>('/api/goals').catch(() => ({ items: [] }))
-        : Promise.resolve({ items: [] }),
-      stf
+        : Promise.resolve(null),
+      wantAg
         ? apiRequest<{ items: StaffAgendaEntry[] }>('/api/staff-agenda').catch(() => ({ items: [] }))
-        : Promise.resolve({ items: [] }),
-      opr
-        ? apiRequest<{ data: PublicUser[] }>('/api/users?limit=100&includeDeleted=true').catch(() => null)
-        : currentUser.role === 'colaborador'
-        ? apiRequest<{ data: PublicUser[] }>('/api/users?role=paciente&limit=100').catch(() => null)
-        : Promise.resolve({ data: [] }),
-      mgr
-        ? apiRequest<{ items: ServiceItem[] }>('/api/services', { useETag: false }).catch(() => ({ items: [] }))
-        : Promise.resolve({ items: [] }),
-      apiRequest<{ data: PlanRecord[] }>('/api/plan-registry', { useETag: false }).catch(() => ({ data: [] })),
+        : Promise.resolve(null),
+      wantUsr
+        ? opr
+          ? apiRequest<{ data: PublicUser[] }>('/api/users?limit=100&includeDeleted=true').catch(() => null)
+          : apiRequest<{ data: PublicUser[] }>('/api/users?role=paciente&limit=100').catch(() => null)
+        : Promise.resolve(null),
+      wantSrv ? apiRequest<{ items: ServiceItem[] }>('/api/services', { useETag: false }).catch(() => ({ items: [] })) : Promise.resolve(null),
+      wantPlans ? apiRequest<{ data: PlanRecord[] }>('/api/plan-registry', { useETag: false }).catch(() => ({ data: [] })) : Promise.resolve(null),
     ]);
 
-    setGiftCards(gcRes.data || []);
-    setPlanRecords(planRes.data || []);
-    setBookings(bokRes.data || []);
-    setNotifications(ntfRes.data || []);
-    setNotifPresets(ntfRes.presets || []);
-    setTreatmentLogs(trtRes.data || []);
-    setGoals(golRes.items || []);
-    setStaffAgenda(agRes.items || []);
+    if (gcRes) setGiftCards(gcRes.data || []);
+    if (planRes) setPlanRecords(planRes.data || []);
+    if (bokRes) setBookings(bokRes.data || []);
+    if (ntfRes) {
+      setNotifications(ntfRes.data || []);
+      setNotifPresets(ntfRes.presets || []);
+    }
+    if (trtRes) setTreatmentLogs(trtRes.data || []);
+    if (golRes) setGoals(golRes.items || []);
+    if (agRes) setStaffAgenda(agRes.items || []);
     if (usrRes) setAllUsers(usrRes.data || []);
-    setAllServices(srvRes.items || []);
+    if (srvRes) setAllServices(srvRes.items || []);
   }, []);
 
   useEffect(() => {
@@ -400,23 +424,28 @@ export default function App() {
         showSystemNotification(t, b, '/?tab=notificaciones');
         window.setTimeout(() => setToast(null), 5000);
         clearETagCache('/api/notifications');
-        loadProtectedData(user);
+        loadProtectedData(user, ['notifications']);
       },
       onGiftCardsChanged: () => {
         clearETagCache('/api/gift-cards');
-        loadProtectedData(user);
+        loadProtectedData(user, ['giftCards']);
       },
       onPlansChanged: () => {
         clearETagCache('/api/plan-registry');
-        loadProtectedData(user);
+        loadProtectedData(user, ['plans']);
       },
       onBookingsChanged: () => {
         clearETagCache('/api/bookings');
-        loadProtectedData(user);
+        loadProtectedData(user, ['bookings', 'staffAgenda']);
       },
       onGoalsChanged: () => {
         clearETagCache('/api/goals');
-        loadProtectedData(user);
+        loadProtectedData(user, ['goals']);
+      },
+      onSlotsChanged: () => {
+        // Cambió un horario ocupado de hoy: se refresca solo la fecha visible,
+        // no se vuelven a pedir los demás datos.
+        setSlotTick((tick) => tick + 1);
       },
       onConfigChanged: () => {
         clearETagCache('/api/public/bootstrap');
@@ -1505,6 +1534,7 @@ export default function App() {
                     bookings={bookings}
                     giftCards={giftCards}
                     allUsers={allUsers}
+                    slotTick={slotTick}
                     onRefreshData={() => loadProtectedData(user)}
                   />
                 )}

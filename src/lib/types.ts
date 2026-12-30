@@ -372,6 +372,24 @@ export interface TreatmentProgressEntry {
   recordedByName: string;
 }
 
+export type TreatmentPhotoSlot = 'before' | 'after';
+
+export interface TreatmentPhotoRef {
+  mediaId: string;
+  uploadedAt: string;
+  sizeBytes?: number;
+}
+
+export interface TreatmentPhotoPair {
+  id: string;
+  patientUserId: string;
+  conditionKey: string;
+  conditionName: string;
+  before: TreatmentPhotoRef | null;
+  after: TreatmentPhotoRef | null;
+  updatedAt: string;
+}
+
 export interface DriveLinkItem {
   id: string;
   category: 'imagen' | 'foto' | 'video' | 'enlace' | 'documento' | 'lista' | 'tarjeta' | 'giftcard';

@@ -1,9 +1,9 @@
 import {
   collection,
   doc,
-  getDoc,
+  getDoc as fbGetDoc,
   getDocFromServer,
-  getDocs,
+  getDocs as fbGetDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -13,8 +13,13 @@ import {
   onSnapshot,
   writeBatch,
   orderBy,
+  getCountFromServer,
+  getAggregateFromServer,
+  sum,
+  average,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { diagAddReads } from './diag';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -77,6 +82,36 @@ import type {
   TreatmentProgressEntry,
   UserRole,
 } from './types';
+
+/** Etiqueta de la colección consultada, para el desglose del modo diagnóstico. */
+function diagQueryLabel(ref: unknown): string {
+  try {
+    const anyRef = ref as { path?: string; _query?: { path?: { segments?: string[] } } };
+    if (anyRef && typeof anyRef.path === 'string' && anyRef.path) return anyRef.path;
+    const segs = anyRef?._query?.path?.segments;
+    if (Array.isArray(segs) && segs.length) return String(segs[0]);
+  } catch {
+    // ignore
+  }
+  return 'otros';
+}
+
+/**
+ * Envoltorios de lectura: no cambian el comportamiento, solo suman documentos
+ * leídos al contador de diagnóstico (?diag=1). Firestore cobra una lectura por
+ * cada documento devuelto.
+ */
+const getDocs: typeof fbGetDocs = ((ref: unknown, ...rest: unknown[]) =>
+  (fbGetDocs as unknown as (...args: unknown[]) => Promise<{ size?: number }>)(ref, ...rest).then((snap) => {
+    diagAddReads(snap?.size || 0, diagQueryLabel(ref));
+    return snap;
+  })) as unknown as typeof fbGetDocs;
+
+const getDoc: typeof fbGetDoc = ((ref: unknown, ...rest: unknown[]) =>
+  (fbGetDoc as unknown as (...args: unknown[]) => Promise<{ exists: () => boolean }>)(ref, ...rest).then((snap) => {
+    if (snap && typeof snap.exists === 'function' && snap.exists()) diagAddReads(1, diagQueryLabel(ref));
+    return snap;
+  })) as unknown as typeof fbGetDoc;
 
 function makeId(prefix: string): string {
   const rand =
@@ -3163,25 +3198,62 @@ export async function handleVesoApiRequest<T>(
   if (pathname === '/api/stats' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
-    const [usrSnap, bokSnap, gcSnap, golSnap, trtSnap] = await Promise.all([
-      getDocs(query(collection(firestoreDb, 'users'), limit(200))),
-      getDocs(query(collection(firestoreDb, 'bookings'), limit(200))),
-      getDocs(query(collection(firestoreDb, 'giftCards'), limit(200))),
-      getDocs(query(collection(firestoreDb, 'goals'), limit(200))),
-      getDocs(query(collection(firestoreDb, 'treatmentLogs'), limit(200))),
+
+    // Las cifras se piden como agregaciones al servidor (count / sum / average):
+    // Firestore cobra una fracción mínima por agregación en vez de leer cientos de
+    // documentos. Solo el ranking de servicios necesita documentos, así que se
+    // calcula con las últimas 100 reservas.
+    const usersCol = collection(firestoreDb, 'users');
+    const bookingsCol = collection(firestoreDb, 'bookings');
+    const gcCol = collection(firestoreDb, 'giftCards');
+    const goalsCol = collection(firestoreDb, 'goals');
+    const logsCol = collection(firestoreDb, 'treatmentLogs');
+
+    const [
+      patientsAgg,
+      vipAgg,
+      bookingsAgg,
+      completedAgg,
+      revenueAgg,
+      pointsAgg,
+      activeGcAgg,
+      balanceAgg,
+      goalsPendingAgg,
+      goalsCoralAgg,
+      goalsConfirmedAgg,
+      logsAgg,
+      scoreAgg,
+      recentBookingsSnap,
+    ] = await Promise.all([
+      getCountFromServer(query(usersCol, where('role', '==', 'paciente'), where('deletedAt', '==', null))),
+      getCountFromServer(query(usersCol, where('isVip', '==', true), where('deletedAt', '==', null))),
+      getCountFromServer(query(bookingsCol, where('deletedAt', '==', null))),
+      getCountFromServer(
+        query(bookingsCol, where('status', '==', 'completada'), where('deletedAt', '==', null))
+      ),
+      getAggregateFromServer(query(bookingsCol, where('status', '==', 'completada'), where('deletedAt', '==', null)), {
+        total: sum('finalUsd'),
+      }),
+      getAggregateFromServer(query(gcCol, where('deletedAt', '==', null)), { total: sum('points') }),
+      getCountFromServer(query(gcCol, where('status', '==', 'activa'), where('deletedAt', '==', null))),
+      getAggregateFromServer(query(gcCol, where('deletedAt', '==', null)), { total: sum('balanceUsd') }),
+      getCountFromServer(query(goalsCol, where('status', '==', 'pendiente'))),
+      getCountFromServer(query(goalsCol, where('status', '==', 'marcado'))),
+      getCountFromServer(query(goalsCol, where('status', '==', 'confirmado'))),
+      getCountFromServer(query(logsCol)),
+      getAggregateFromServer(query(logsCol), { avg: average('score') }),
+      getDocs(query(bookingsCol, orderBy('createdAt', 'desc'), limit(100))),
     ]);
-    const users = usrSnap.docs.map((d) => d.data() as PublicUser).filter((u) => !u.deletedAt);
-    const bookings = bokSnap.docs.map((d) => d.data() as BookingRecord);
-    const gcs = gcSnap.docs.map((d) => d.data() as GiftCardRecord);
-    const goals = golSnap.docs.map((d) => d.data() as GoalChecklistItem);
-    const logs = trtSnap.docs.map((d) => d.data() as TreatmentProgressEntry);
+
+    diagAddReads(100, 'bookings'); // el ranking de servicios necesita esos documentos
+    const recentBookings = recentBookingsSnap.docs
+      .map((d) => d.data() as BookingRecord & { deletedAt?: string | null })
+      .filter((b) => !b.deletedAt);
 
     const bookingsByStatus: Record<string, number> = {};
     const serviceCounts = new Map<string, number>();
-    let totalRevenueUsd = 0;
-    for (const b of bookings) {
+    for (const b of recentBookings) {
       bookingsByStatus[b.status] = (bookingsByStatus[b.status] || 0) + 1;
-      if (b.status === 'completada') totalRevenueUsd += Number(b.finalUsd || 0);
       for (const it of b.items || []) {
         serviceCounts.set(it.name, (serviceCounts.get(it.name) || 0) + 1);
       }
@@ -3191,25 +3263,27 @@ export async function handleVesoApiRequest<T>(
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
 
-    const avgTreatmentScore =
-      logs.length > 0 ? Number((logs.reduce((s, l) => s + Number(l.score || 0), 0) / logs.length).toFixed(1)) : 0;
+    const totalRevenueUsd = Number(revenueAgg.data().total || 0);
+    const totalPointsIssued = Number(pointsAgg.data().total || 0);
+    const giftCardBalanceTotal = Number(balanceAgg.data().total || 0);
+    const avgTreatmentScore = Number(Number(scoreAgg.data().avg || 0).toFixed(1));
 
     const live = isLivePublishedHost();
     const res: StatsResponse = {
       kpis: {
-        totalPatients: users.filter((u) => u.role === 'paciente').length,
-        vipCount: users.filter((u) => u.isVip).length,
-        totalBookings: bookings.length,
-        completedBookings: bookings.filter((b) => b.status === 'completada').length,
+        totalPatients: patientsAgg.data().count,
+        vipCount: vipAgg.data().count,
+        totalBookings: bookingsAgg.data().count,
+        completedBookings: completedAgg.data().count,
         totalRevenueUsd: Number(totalRevenueUsd.toFixed(2)),
-        totalPointsIssued: gcs.reduce((s, g) => s + Number(g.points || 0), 0),
-        activeGiftCards: gcs.filter((g) => g.status === 'activa').length,
-        giftCardBalanceTotal: Number(gcs.reduce((s, g) => s + Number(g.balanceUsd || 0), 0).toFixed(2)),
-        goalsPending: goals.filter((g) => g.status === 'pendiente').length,
-        goalsCoral: goals.filter((g) => g.status === 'marcado').length,
-        goalsConfirmed: goals.filter((g) => g.status === 'confirmado').length,
+        totalPointsIssued,
+        activeGiftCards: activeGcAgg.data().count,
+        giftCardBalanceTotal: Number(giftCardBalanceTotal.toFixed(2)),
+        goalsPending: goalsPendingAgg.data().count,
+        goalsCoral: goalsCoralAgg.data().count,
+        goalsConfirmed: goalsConfirmedAgg.data().count,
         avgTreatmentScore,
-        treatmentEntries: logs.length,
+        treatmentEntries: logsAgg.data().count,
       },
       bookingsByStatus,
       topServices,
@@ -3318,17 +3392,31 @@ export function subscribeVesoLiveUpdates(
     onGiftCardsChanged?: () => void;
     onPlansChanged?: () => void;
     onBookingsChanged?: () => void;
+    onSlotsChanged?: () => void;
     onGoalsChanged?: () => void;
     onConfigChanged?: () => void;
   }
 ): () => void {
   const unsubs: Unsubscribe[] = [];
+  const isOperationalUser = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role);
+
+  const countFirst = (label: string, snap: { size?: number }) => diagAddReads(snap?.size || 0, label);
+  const countChanges = (label: string, snap: { docChanges?: () => unknown[] }) => {
+    try {
+      diagAddReads(snap?.docChanges?.().length || 0, label);
+    } catch {
+      // ignore
+    }
+  };
 
   try {
     unsubs.push(
       onSnapshot(
         doc(firestoreDb, 'config', 'site'),
-        () => callbacks.onConfigChanged?.(),
+        (snap) => {
+          if (snap.exists()) diagAddReads(1, 'config');
+          callbacks.onConfigChanged?.();
+        },
         (err) => console.warn('config snapshot:', err.message)
       )
     );
@@ -3344,10 +3432,12 @@ export function subscribeVesoLiveUpdates(
         ntfQ,
         (snap) => {
           if (!initialized) {
+            countFirst('notifications', snap);
             snap.docs.forEach((d) => seenIds.add(d.id));
             initialized = true;
             return;
           }
+          countChanges('notifications', snap);
           for (const change of snap.docChanges()) {
             if (change.type === 'added' && !seenIds.has(change.doc.id)) {
               seenIds.add(change.doc.id);
@@ -3365,10 +3455,19 @@ export function subscribeVesoLiveUpdates(
         user.role === 'paciente'
           ? query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', user.id), limit(30))
           : query(collection(firestoreDb, 'giftCards'), limit(50));
+      let gcFirst = true;
       unsubs.push(
         onSnapshot(
           gcQ,
-          () => callbacks.onGiftCardsChanged?.(),
+          (snap) => {
+            if (gcFirst) {
+              gcFirst = false;
+              countFirst('giftCards', snap);
+            } else {
+              countChanges('giftCards', snap);
+            }
+            callbacks.onGiftCardsChanged?.();
+          },
           (err) => console.warn('giftCards snapshot:', err.message)
         )
       );
@@ -3377,60 +3476,82 @@ export function subscribeVesoLiveUpdates(
         user.role === 'paciente'
           ? query(collection(firestoreDb, 'bookings'), where('patientUserId', '==', user.id), limit(50))
           : query(collection(firestoreDb, 'bookings'), limit(100));
-      let bokInit = false;
+      let bokFirst = true;
       unsubs.push(
         onSnapshot(
           bokQ,
-          () => {
-            if (!bokInit) {
-              bokInit = true;
+          (snap) => {
+            if (bokFirst) {
+              bokFirst = false;
+              countFirst('bookings', snap);
               return;
             }
+            countChanges('bookings', snap);
             callbacks.onBookingsChanged?.();
           },
           (err) => console.warn('bookings snapshot:', err.message)
         )
       );
 
-      let slotInit = false;
-      unsubs.push(
-        onSnapshot(
-          query(collection(firestoreDb, 'bookingSlots'), limit(150)),
-          () => {
-            if (!slotInit) {
-              slotInit = true;
-              return;
-            }
-            callbacks.onBookingsChanged?.();
-          },
-          (err) => console.warn('bookingSlots snapshot:', err.message)
-        )
-      );
+      // Horarios ocupados: esta escucha es SOLO una señal de cambio.
+      // Antes se escuchaba la colección completa (150 documentos en cada apertura);
+      // ahora se escucha únicamente el día de hoy y solo para pacientes, porque el
+      // personal ya recibe la señal por la escucha de reservas. El detalle del día
+      // que se está viendo se pide aparte con /api/bookings/occupied?date=…
+      if (!isOperationalUser) {
+        let slotFirst = true;
+        unsubs.push(
+          onSnapshot(
+            query(collection(firestoreDb, 'bookingSlots'), where('date', '==', planTodayISO()), limit(40)),
+            (snap) => {
+              if (slotFirst) {
+                slotFirst = false;
+                countFirst('bookingSlots', snap);
+                return;
+              }
+              countChanges('bookingSlots', snap);
+              callbacks.onSlotsChanged?.();
+            },
+            (err) => console.warn('bookingSlots snapshot:', err.message)
+          )
+        );
+      }
     }
 
     const planQ = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role)
       ? query(collection(firestoreDb, 'planRegistry'), limit(100))
       : query(collection(firestoreDb, 'planRegistry'), where('userId', '==', user.id), limit(20));
-    let planInit = false;
+    let planFirst = true;
     unsubs.push(
       onSnapshot(
         planQ,
-        () => {
-          if (!planInit) {
-            planInit = true;
+        (snap) => {
+          if (planFirst) {
+            planFirst = false;
+            countFirst('planRegistry', snap);
             return;
           }
+          countChanges('planRegistry', snap);
           callbacks.onPlansChanged?.();
         },
         (err) => console.warn('planRegistry snapshot:', err.message)
       )
     );
 
-    if (['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role)) {
+    if (isOperationalUser) {
+      let goalsFirst = true;
       unsubs.push(
         onSnapshot(
           query(collection(firestoreDb, 'goals'), limit(50)),
-          () => callbacks.onGoalsChanged?.(),
+          (snap) => {
+            if (goalsFirst) {
+              goalsFirst = false;
+              countFirst('goals', snap);
+              return;
+            }
+            countChanges('goals', snap);
+            callbacks.onGoalsChanged?.();
+          },
           (err) => console.warn('goals snapshot:', err.message)
         )
       );

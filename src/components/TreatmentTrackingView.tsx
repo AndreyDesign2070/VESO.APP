@@ -1,7 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard } from 'lucide-react';
-import { apiRequest, clearETagCache, downloadAuthenticatedCsv, uploadMediaFile } from '../lib/api';
-import type { PublicUser, SiteConfig, TreatmentProgressEntry } from '../lib/types';
+import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
+import {
+  fetchTreatmentPhotoBlobUrl,
+  fetchTreatmentPhotoPairs,
+  formatPhotoDate,
+  uploadTreatmentPhoto,
+} from '../lib/vesoPhotos';
+import type {
+  PublicUser,
+  SiteConfig,
+  TreatmentPhotoPair,
+  TreatmentPhotoRef,
+  TreatmentPhotoSlot,
+  TreatmentProgressEntry,
+} from '../lib/types';
 
 interface TreatmentTrackingViewProps {
   user: PublicUser;
@@ -10,6 +23,61 @@ interface TreatmentTrackingViewProps {
   patients: PublicUser[];
   onRefresh: () => void;
 }
+
+
+interface PhotoThumbProps {
+  pairId: string;
+  slot: TreatmentPhotoSlot;
+  photo: TreatmentPhotoRef | null;
+  label: string;
+}
+
+/** Muestra una foto del par (antes/después) pidiéndola con la sesión del usuario. */
+const PhotoThumb: React.FC<PhotoThumbProps> = ({ pairId, slot, photo, label }) => {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!photo) {
+      setUrl(null);
+      return;
+    }
+    let alive = true;
+    setFailed(false);
+    fetchTreatmentPhotoBlobUrl(pairId, slot, photo.mediaId)
+      .then((blobUrl) => {
+        if (alive) setUrl(blobUrl);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pairId, slot, photo]);
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[#e5dce9] bg-[#f6f3f8]">
+      <div className="relative aspect-[4/3] w-full">
+        {photo && url ? (
+          <img src={url} alt={label} className="h-full w-full object-cover" />
+        ) : photo && !failed ? (
+          <div className="flex h-full w-full items-center justify-center text-xs text-[#412a56]/60">Cargando foto…</div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-xs text-[#412a56]/50">
+            {photo ? 'Foto no disponible' : 'Sin foto'}
+          </div>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[#e290a5]">{label}</span>
+        <span className="text-[11px] text-[#1d1822]/65 tabular-nums">
+          {photo ? formatPhotoDate(photo.uploadedAt) : '—'}
+        </span>
+      </div>
+    </div>
+  );
+};
 
 export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   user,
@@ -29,8 +97,33 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   const [notes, setNotes] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [lastPhotoDims, setLastPhotoDims] = useState<string>('');
+  const [pairs, setPairs] = useState<TreatmentPhotoPair[]>([]);
+  const [pairsBusy, setPairsBusy] = useState(false);
+  const [pairsError, setPairsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const pairsPatientId = canViewAllPatients ? selectedPatientId : user.id;
+
+  const loadPairs = useCallback(async (patientId: string) => {
+    if (!patientId) {
+      setPairs([]);
+      return;
+    }
+    setPairsBusy(true);
+    setPairsError(null);
+    try {
+      setPairs(await fetchTreatmentPhotoPairs(patientId));
+    } catch (err) {
+      setPairsError(err instanceof Error ? err.message : 'No se pudieron cargar las fotos.');
+    } finally {
+      setPairsBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPairs(pairsPatientId);
+  }, [pairsPatientId, loadPairs]);
 
   const filteredPatients = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
@@ -69,12 +162,15 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
     try {
       let photoMediaId: string | null = null;
       let dimsText = '';
-      // Las fotos de mejoras del tratamiento se guardan UNICAMENTE en la app (NO en Google Drive)
+      // La foto de la sesión se guarda fuera de Firestore (Cloud Storage) y rota el
+      // par antes/después del tratamiento: la "después" anterior pasa a "antes".
       if (photoFile) {
-        const uploaded = await uploadMediaFile(photoFile, 'progress', 'private');
-        photoMediaId = uploaded.id;
-        dimsText = `Ancho: ${uploaded.width} px · Alto: ${uploaded.height} px`;
+        const uploaded = await uploadTreatmentPhoto(photoFile, conditionName, user.id);
+        photoMediaId = uploaded.pair.after?.mediaId || null;
+        const kb = Math.max(1, Math.round(uploaded.bytes / 1024));
+        dimsText = `${uploaded.width}×${uploaded.height} px · ${kb} KB`;
         setLastPhotoDims(dimsText);
+        await loadPairs(user.id);
       }
       await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
         method: 'POST',
@@ -194,8 +290,8 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
               <Camera className="h-4 w-4 text-[#412a56]" />
               <span>
                 {photoFile
-                  ? `${photoFile.name} (${lastPhotoDims || 'Ancho máx. 1080 px · Alto máx. 1350 px'})`
-                  : 'Adjuntar foto privada · Ancho: 1080 px · Alto: 1350 px (celular)'}
+                  ? `${photoFile.name} (${lastPhotoDims || '1280 px · 80 a 120 KB'})`
+                  : 'Adjuntar foto de esta sesión · 1280 px · 80 a 120 KB'}
               </span>
               <input
                 type="file"
@@ -340,6 +436,56 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           )}
         </div>
       )}
+
+
+      {/* Fotos por tratamiento: antes / después (máximo dos por tratamiento) */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-[#412a56]">Fotos por tratamiento</h3>
+            <p className="mt-0.5 text-xs text-[#1d1822]/70">
+              Cada tratamiento guarda su antes y su después. Al subir una foto nueva, la anterior pasa a ser el antes.
+            </p>
+          </div>
+          {pairsBusy && <span className="text-xs text-[#412a56]/70">Cargando…</span>}
+        </div>
+
+        {pairsError && (
+          <p className="rounded-2xl bg-[#fff0f3] px-4 py-3 text-xs font-semibold text-[#412a56]">{pairsError}</p>
+        )}
+
+        {!pairsPatientId ? (
+          <p className="rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
+            Selecciona un paciente para ver sus fotos de tratamiento.
+          </p>
+        ) : pairs.length === 0 ? (
+          <p className="rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
+            Todavía no hay fotos de tratamiento. Se guardan al registrar un avance con foto.
+          </p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {pairs.map((pair) => (
+              <div key={pair.id} className="rounded-3xl border border-[#e5dce9] bg-white p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-[#412a56]">{pair.conditionName}</p>
+                    <p className="text-[11px] text-[#1d1822]/60">
+                      Actualizado: {formatPhotoDate(pair.updatedAt)}
+                    </p>
+                  </div>
+                  <span className="rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[11px] font-bold text-[#412a56]">
+                    {pair.after ? 'Con foto' : 'Sin foto'}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <PhotoThumb pairId={pair.id} slot="before" photo={pair.before} label="Antes" />
+                  <PhotoThumb pairId={pair.id} slot="after" photo={pair.after} label="Después" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Galería privada de seguimiento */}
       <div className="space-y-3">

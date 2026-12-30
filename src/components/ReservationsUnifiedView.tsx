@@ -40,6 +40,7 @@ interface ReservationsUnifiedViewProps {
   giftCards: GiftCardRecord[];
   allUsers: PublicUser[];
   onRefreshData: () => void;
+  slotTick?: number;
 }
 
 type StaffTab = 'reservaciones' | 'servicios' | 'agendar';
@@ -133,6 +134,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   giftCards,
   allUsers,
   onRefreshData,
+  slotTick,
 }) => {
   const isAdminOrSuper = user.role === 'superadmin' || user.role === 'admin';
   const isOperational = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role);
@@ -242,6 +244,27 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       void loadOccupiedForDate(activeDateForLoad);
     }
   }, [activeDateForLoad, bookings.length, loadOccupiedForDate]);
+
+  // La escucha de horarios ahora es acotada (solo hoy), así que refrescamos el día
+  // visible cuando llega una señal de cambio y cuando el usuario vuelve a la app.
+  useEffect(() => {
+    if (slotTick === undefined || !activeDateForLoad) return;
+    void loadOccupiedForDate(activeDateForLoad);
+  }, [slotTick, activeDateForLoad, loadOccupiedForDate]);
+
+  useEffect(() => {
+    const refreshVisibleDate = () => {
+      if (activeDateForLoad && document.visibilityState !== 'hidden') {
+        void loadOccupiedForDate(activeDateForLoad);
+      }
+    };
+    window.addEventListener('focus', refreshVisibleDate);
+    document.addEventListener('visibilitychange', refreshVisibleDate);
+    return () => {
+      window.removeEventListener('focus', refreshVisibleDate);
+      document.removeEventListener('visibilitychange', refreshVisibleDate);
+    };
+  }, [activeDateForLoad, loadOccupiedForDate]);
 
   const specNameById = useMemo(() => {
     const map = new Map<string, string>();
