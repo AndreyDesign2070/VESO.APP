@@ -67,6 +67,7 @@ import {
   type DriveUploadTarget,
 } from './server/driveSync.js';
 import { registerPasswordResetRoutes } from './server/passwordResetAdmin.js';
+import { registerPatientSearchRoutes } from './server/patientSearch.js';
 import type {
   CollaboratorPartner,
   ComboPackage,
@@ -3378,6 +3379,9 @@ app.get('/api/export/:type', requireAuth, requireRole('superadmin', 'admin', 'ge
 
 // ---------- RESTABLECIMIENTO SEGURO DE CONTRASEÑA (Firebase Admin SDK) ----------
 registerPasswordResetRoutes(app, applyRateLimit);
+
+// ---------- BÚSQUEDA DE PACIENTES PARA REGALAR GIFT CARDS (Firebase Admin SDK) ----------
+registerPatientSearchRoutes(app, applyRateLimit);
 
 // Manejo de errores limpio sin filtrar rutas ni trazas internas (regla 14)
 app.use('/api', (_req, res) => {

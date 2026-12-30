@@ -28,7 +28,7 @@ interface FetchOptions extends RequestInit {
 }
 
 export async function apiRequest<T>(url: string, options: FetchOptions = {}): Promise<T> {
-  if (url.startsWith('/api/password-reset/') || url === '/api/drive/proxy') {
+  if (url.startsWith('/api/password-reset/') || url === '/api/drive/proxy' || url.startsWith('/api/patient-search')) {
     const headers = new Headers(options.headers || {});
     if (!headers.has('Content-Type') && options.body) {
       headers.set('Content-Type', 'application/json');

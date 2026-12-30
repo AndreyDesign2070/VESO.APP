@@ -345,11 +345,15 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
           driveOwnerEmail: outcome.settings.ownerEmail,
           driveScriptUrl: outcome.settings.scriptUrl,
         }));
+        const motivo = (outcome.error || 'el Apps Script no respondió').trim().replace(/\.+$/, '');
+        const yaExplica = /Cualquier usuario|Aplicaci[oó]n web/i.test(motivo);
         setDriveFeedback({
           kind: 'error',
-          text: `La URL quedó guardada, pero Google Drive no confirmó la vinculación: ${
-            outcome.error || 'el Apps Script no respondió'
-          }. Revisa que esté implementado como Aplicación web con acceso "Cualquier usuario" y vuelve a pulsar "Vincular y crear carpetas".`,
+          text: `La URL quedó guardada, pero Google Drive no confirmó la vinculación: ${motivo}.${
+            yaExplica
+              ? ''
+              : ' Revisa que el script esté implementado como Aplicación web con acceso "Cualquier usuario" y vuelve a pulsar "Vincular y crear carpetas".'
+          }`,
         });
         return;
       }
@@ -540,6 +544,29 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setNewSpecWa('');
     refreshCatalog();
     setFeedback('Especialidad agregada.');
+  };
+
+  const handleDeleteSpecialtyCard = async () => {
+    if (!editingSpec) return;
+    const quien = editingSpec.doctorName || editingSpec.name || 'esta especialidad';
+    if (!window.confirm(`¿Quitar la tarjeta digital de ${quien}? La especialidad se queda; solo se borra la imagen.`)) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const next = { ...editingSpec, cardImageUrl: '' };
+      await apiRequest(`/api/specialties/${editingSpec.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(next),
+      });
+      setEditingSpec(next);
+      refreshCatalog();
+      showFeedback('Tarjeta digital eliminada. La especialidad sigue publicada en la app.');
+    } catch (err) {
+      showFeedback(errorMessage(err, 'No se pudo quitar la tarjeta digital.'), 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveSpecialtyEdit = async (e: React.FormEvent) => {
@@ -2266,6 +2293,18 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                   }
                 />
               </label>
+              {editingSpec.cardImageUrl && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleDeleteSpecialtyCard}
+                  aria-label="Eliminar tarjeta digital"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#d9534f] bg-white px-3 py-1.5 text-xs font-semibold text-[#8a2b26] cursor-pointer disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Eliminar
+                </button>
+              )}
             </div>
             <div className="flex gap-2 pt-2">
               <button type="button" onClick={() => setEditingSpec(null)} className="flex-1 min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56] cursor-pointer">Cancelar</button>

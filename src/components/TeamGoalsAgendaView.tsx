@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, CalendarDays, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { createGoal, notifyGoalAssigned } from '../lib/vesoTeamGoals';
 import type { GoalChecklistItem, PublicUser, StaffAgendaEntry } from '../lib/types';
 
 interface TeamGoalsAgendaViewProps {
@@ -50,6 +51,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
   const [agEndTime, setAgEndTime] = useState('');
   const [agNotes, setAgNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const resolvedGoalAssignee = assignableStaff.some((s) => s.id === goalAssignee)
     ? goalAssignee
@@ -62,18 +64,24 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     e.preventDefault();
     if (busy || !goalTitle.trim() || !resolvedGoalAssignee) return;
     setBusy(true);
+    setFeedback(null);
     try {
-      await apiRequest('/api/goals', {
-        method: 'POST',
-        body: JSON.stringify({
-          assignedUserId: resolvedGoalAssignee,
-          title: goalTitle,
-          description: goalDesc,
-          dueDate: goalDue,
-          dueTime: goalTime,
-          dueTimeEnd: goalTimeEnd,
-        }),
+      const assignee = assignableStaff.find((s) => s.id === resolvedGoalAssignee);
+      const goal = await createGoal({
+        assignedUserId: resolvedGoalAssignee,
+        assignedName: assignee?.fullName || assignee?.username || '',
+        title: goalTitle,
+        description: goalDesc,
+        dueDate: goalDue,
+        dueTime: goalTime,
+        dueTimeEnd: goalTimeEnd,
       });
+      let avisoOk = true;
+      try {
+        await notifyGoalAssigned(goal, user);
+      } catch {
+        avisoOk = false;
+      }
       setGoalTitle('');
       setGoalDesc('');
       setGoalDue('');
@@ -81,6 +89,14 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
       setGoalTimeEnd('');
       clearETagCache('/api/goals');
       onRefresh();
+      setFeedback({
+        ok: true,
+        text: avisoOk
+          ? `Meta creada para ${goal.assignedName}. Ya le llegó el aviso a su sección de Avisos.`
+          : `Meta creada para ${goal.assignedName}, pero el aviso no se pudo enviar.`,
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo crear la meta.' });
     } finally {
       setBusy(false);
     }
@@ -150,6 +166,16 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
           <CheckCircle2 className="h-5 w-5 text-[#ffb5c0]" />
           Checklist de tareas y metas
         </h3>
+
+        {feedback && (
+          <div
+            className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+              feedback.ok ? 'bg-[#eef7f1] text-[#235b3a] border border-[#8bbf9f]' : 'bg-[#fdeceb] text-[#8a2b26] border border-[#d9534f]'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
 
         {isManager && (
           <form onSubmit={handleAddGoal} className="space-y-3 rounded-2xl bg-[#fff0f3] p-4 border border-[#ffb5c0]">

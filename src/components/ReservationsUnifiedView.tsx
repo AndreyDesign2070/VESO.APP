@@ -807,7 +807,11 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     setConfirmDeleteId(null);
     const pendingExtra = Number(b.extraDueUsd ?? b.finalUsd ?? 0);
     setModalDeductUsd(pendingExtra > 0 ? pendingExtra.toFixed(2) : '');
-    setModalDeductPts('');
+    // Los puntos vienen prellenados con lo que valen los servicios solicitados:
+    // el del servicio si es uno, o la suma si son varios. Siguen siendo editables.
+    const itemsPoints = (b.items || []).reduce((sum, it) => sum + Number(it.points || 0), 0);
+    const points = itemsPoints > 0 ? itemsPoints : Number(b.pointsEarned || 0);
+    setModalDeductPts(points > 0 ? String(Math.round(points)) : '');
   };
 
   // =========================================================================

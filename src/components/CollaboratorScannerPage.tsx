@@ -417,22 +417,26 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
       )}
       <div className={`relative z-10 ${isEmbedded ? 'mx-auto max-w-2xl' : 'mx-auto max-w-lg'}`}>
         {!isEmbedded ? (
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <img src={iconUrl} alt="VESO Escáner QR" className="h-11 w-11 rounded-full border-2 border-[#ffb5c0] object-cover" />
-              <div>
-                <h1 className="text-lg font-bold">VESO Colaborador</h1>
-                <p className="text-xs text-[#ffb5c0]">Acceso exclusivo de escáner QR</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <img src={iconUrl} alt="VESO Escáner QR" className="h-11 w-11 shrink-0 rounded-full border-2 border-[#ffb5c0] object-cover" />
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-bold">VESO Colaborador</h1>
+                <p className="truncate text-xs text-[#ffb5c0]">Acceso exclusivo de escáner QR</p>
               </div>
             </div>
-            <InstallAppButton
-              label="Crear icono"
-              compact
-              appTitle="VESO Colaborador"
-              iconUrl={iconUrl}
-              variant="collab"
-              isCollaboratorOnly
-            />
+            {/* Icono propio del colaborador: mismo sitio que el de la app (arriba a la derecha), en rosa,
+                y crea un acceso directo que abre solo el escáner. */}
+            <div className="shrink-0">
+              <InstallAppButton
+                label="Crear icono"
+                compact
+                appTitle="VESO Colaborador"
+                iconUrl={iconUrl}
+                variant="collab"
+                isCollaboratorOnly
+              />
+            </div>
           </div>
         ) : (
           <div className="flex items-center gap-3 mb-4">

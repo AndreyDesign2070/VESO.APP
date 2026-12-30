@@ -71,6 +71,9 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   // Regalo temporal de 3 días (mismo sistema de puntos que VIP)
   const [giftQuery, setGiftQuery] = useState('');
   const [giftResults, setGiftResults] = useState<Array<{ id: string; username: string; fullName: string }>>([]);
+  const [giftSearching, setGiftSearching] = useState(false);
+  const [giftSearchDone, setGiftSearchDone] = useState(false);
+  const [giftSearchError, setGiftSearchError] = useState<string | null>(null);
   const [giftTargetId, setGiftTargetId] = useState('');
   const [giftNote, setGiftNote] = useState('Te comparto un regalo especial de VESO Integral.');
   const [giftBank, setGiftBank] = useState('');
@@ -300,17 +303,44 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
   const handleSearchUsers = async () => {
     if (!user) return onRequireLogin();
-    if (giftQuery.trim().length < 2) return;
+    const q = giftQuery.trim();
+    if (q.length < 2) {
+      setGiftResults([]);
+      setGiftSearchDone(false);
+      return;
+    }
+    setGiftSearching(true);
+    setGiftSearchError(null);
     try {
       const res = await apiRequest<{ data: Array<{ id: string; username: string; fullName: string }> }>(
-        `/api/users?q=${encodeURIComponent(giftQuery.trim())}&limit=10`,
+        `/api/patient-search?q=${encodeURIComponent(q)}`,
         { useETag: false }
       );
       setGiftResults(res.data || []);
-    } catch {
+    } catch (err) {
       setGiftResults([]);
+      setGiftSearchError(err instanceof Error ? err.message : 'No se pudo buscar. Intenta otra vez.');
+    } finally {
+      setGiftSearching(false);
+      setGiftSearchDone(true);
     }
   };
+
+  // Búsqueda mientras se escribe (con pausa corta para no disparar en cada tecla)
+  useEffect(() => {
+    const q = giftQuery.trim();
+    if (q.length < 2) {
+      setGiftResults([]);
+      setGiftSearchDone(false);
+      setGiftSearchError(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void handleSearchUsers();
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [giftQuery]);
 
   const handleSendTempGift = async () => {
     if (!user) return onRequireLogin();
@@ -1050,6 +1080,18 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               Buscar
             </button>
           </div>
+
+          {giftSearching && (
+            <p className="mt-2 text-xs font-semibold text-[#412a56]/70">Buscando pacientes…</p>
+          )}
+          {!giftSearching && giftSearchError && (
+            <p className="mt-2 text-xs font-semibold text-[#8a2b26]">{giftSearchError}</p>
+          )}
+          {!giftSearching && !giftSearchError && giftSearchDone && giftResults.length === 0 && (
+            <p className="mt-2 text-xs font-semibold text-[#8a2b26]">
+              No encontramos un paciente con ese nombre. Solo se puede regalar a pacientes ya registrados en la app.
+            </p>
+          )}
 
           {giftResults.length > 0 && (
             <div className="mt-3 grid gap-2 sm:grid-cols-2">

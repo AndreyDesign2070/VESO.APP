@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, BellOff, Volume2, Send, Check, Search, Smartphone, CheckCircle2 } from 'lucide-react';
+import { Bell, BellOff, Volume2, Send, Check, Search, Smartphone, CheckCircle2, Trash2 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { deleteNotification, deleteNotifications } from '../lib/vesoNotifications';
 import {
   getVibrationEnabled,
   playVesoNotificationSound,
@@ -169,6 +170,41 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' }).catch(() => undefined);
     clearETagCache('/api/notifications');
     onRefresh();
+  };
+
+  const handleDeleteOne = async (id: string, notifTitle: string) => {
+    if (!window.confirm(`¿Eliminar la notificación "${notifTitle}"? No se puede deshacer.`)) return;
+    try {
+      await deleteNotification(id);
+      clearETagCache('/api/notifications');
+      onRefresh();
+      setFeedback('Notificación eliminada.');
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo eliminar la notificación.');
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    if (notifications.length === 0) return;
+    if (
+      !window.confirm(
+        `¿Eliminar las ${notifications.length} notificaciones de la lista? Esto no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await deleteNotifications(notifications.map((n) => n.id));
+      clearETagCache('/api/notifications');
+      onRefresh();
+      setFeedback(
+        res.failed > 0
+          ? `Se eliminaron ${res.deleted} notificaciones y ${res.failed} no se pudieron borrar.`
+          : `Se eliminaron ${res.deleted} notificaciones.`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudieron eliminar las notificaciones.');
+    }
   };
 
   return (
@@ -409,6 +445,21 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       )}
 
       <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#412a56]">
+            {notifications.length > 0 ? `${notifications.length} notificación(es)` : 'Sin notificaciones'}
+          </h3>
+          {isManager && notifications.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDeleteAll}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#d9534f] bg-white px-3 text-xs font-semibold text-[#8a2b26] cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Borrar todas
+            </button>
+          )}
+        </div>
         {notifications.length === 0 ? (
           <p className="rounded-2xl bg-[#f6f3f8] p-6 text-center text-sm text-[#1d1822]/65">
             No tienes notificaciones pendientes.
@@ -428,16 +479,29 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   {n.createdByName} · {new Date(n.createdAt).toLocaleString('es-EC')}
                 </p>
               </div>
-              {!n.isRead && (
-                <button
-                  type="button"
-                  onClick={() => handleMarkRead(n.id)}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <Check className="h-3.5 w-3.5 text-[#e290a5]" />
-                  Leída
-                </button>
-              )}
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                {!n.isRead && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkRead(n.id)}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5 text-[#e290a5]" />
+                    Leída
+                  </button>
+                )}
+                {isManager && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOne(n.id, n.title)}
+                    aria-label="Eliminar notificación"
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#e5dce9] bg-white px-2.5 text-[11px] font-semibold text-[#8a2b26] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar
+                  </button>
+                )}
+              </div>
             </div>
           ))
         )}
