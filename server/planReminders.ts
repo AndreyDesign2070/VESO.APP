@@ -208,14 +208,23 @@ export function registerPlanReminderRoutes(app: Express): void {
     }
 
     const vapid = configureWebPush();
-    if (!vapid.ok) {
-      res.status(500).json({ error: vapid.error });
-      return;
-    }
+    // Si el backend tiene las llaves VAPID, envía él mismo. Si no, devuelve los
+    // envíos calculados para que los mande quien llama (la función de Netlify,
+    // que ya tiene las llaves) con el mismo secreto compartido.
+    const sendFromBackend = vapid.ok;
 
     const todayISO = todayInQuito();
+    const deliveries: Array<{
+      planId: string;
+      kind: ReminderKind;
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+      subscriptionId: string;
+      payload: string;
+    }> = [];
     const summary = {
       ok: true,
+      mode: sendFromBackend ? 'backend' : 'delegated',
       date: todayISO,
       plansReviewed: 0,
       plansDue: 0,
@@ -246,20 +255,30 @@ export function registerPlanReminderRoutes(app: Express): void {
 
         // Un solo aviso por plan y por día.
         const claimRef = db.collection(REMINDERS_COLLECTION).doc(`${planId}_${todayISO}`);
-        try {
-          await claimRef.create({
-            planId,
-            userId: String(plan.userId || ''),
-            kind,
-            date: todayISO,
-            createdAt: new Date().toISOString(),
-            sent: 0,
-            failed: 0,
-          });
-        } catch {
-          summary.alreadySent += 1;
-          summary.plans.push({ id: planId, kind, sent: 0, failed: 0, skipped: 'ya se envió hoy' });
-          continue;
+        if (sendFromBackend) {
+          try {
+            await claimRef.create({
+              planId,
+              userId: String(plan.userId || ''),
+              kind,
+              date: todayISO,
+              mode: 'backend',
+              createdAt: new Date().toISOString(),
+              sent: 0,
+              failed: 0,
+            });
+          } catch {
+            summary.alreadySent += 1;
+            summary.plans.push({ id: planId, kind, sent: 0, failed: 0, skipped: 'ya se envió hoy' });
+            continue;
+          }
+        } else {
+          const existingClaim = await claimRef.get();
+          if (existingClaim.exists) {
+            summary.alreadySent += 1;
+            summary.plans.push({ id: planId, kind, sent: 0, failed: 0, skipped: 'ya se envió hoy' });
+            continue;
+          }
         }
 
         const subsSnap = await db
@@ -280,6 +299,24 @@ export function registerPlanReminderRoutes(app: Express): void {
         let sent = 0;
         let failed = 0;
         const stale: string[] = [];
+
+        if (!sendFromBackend) {
+          for (const subDoc of subsSnap.docs) {
+            const sub = subDoc.data() as PushSubDoc;
+            if (!sub.endpoint || !sub.p256dh || !sub.auth) continue;
+            summary.devicesTargeted += 1;
+            deliveries.push({
+              planId,
+              kind,
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth },
+              subscriptionId: subDoc.id,
+              payload,
+            });
+          }
+          summary.plans.push({ id: planId, kind, sent: 0, failed: 0, skipped: 'pendiente de envío por Netlify' });
+          continue;
+        }
 
         await Promise.allSettled(
           subsSnap.docs.map(async (subDoc) => {
@@ -318,9 +355,59 @@ export function registerPlanReminderRoutes(app: Express): void {
           .catch(() => undefined);
       }
 
-      res.status(200).json(summary);
+      res.status(200).json({ ...summary, deliveries });
     } catch (err) {
       res.status(500).json({ error: `No se pudo ejecutar el aviso de planes: ${String(err)}` });
+    }
+  });
+
+  // La función de Netlify confirma aquí lo que envió, para que el aviso no se
+  // repita el mismo día aunque el envío lo haya hecho ella.
+  app.post('/api/plan-reminders/confirm', async (req: Request, res: Response) => {
+    const expected = (process.env.PLAN_REMINDERS_SECRET || '').trim();
+    if (!expected) {
+      res.status(503).json({ error: 'Falta configurar PLAN_REMINDERS_SECRET en el backend.' });
+      return;
+    }
+    const provided = String(req.header('x-veso-cron-secret') || '').trim();
+    if (!provided || !safeEqual(provided, expected)) {
+      res.status(401).json({ error: 'Secreto inválido.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      date?: string;
+      results?: Array<{ planId?: string; kind?: string; userId?: string; sent?: number; failed?: number }>;
+    };
+    const date = normalizeDate(body.date) || todayInQuito();
+    const results = Array.isArray(body.results) ? body.results : [];
+    if (results.length === 0) {
+      res.status(200).json({ ok: true, saved: 0 });
+      return;
+    }
+    try {
+      const db = getDb();
+      let saved = 0;
+      for (const item of results) {
+        const planId = String(item.planId || '').trim();
+        if (!planId) continue;
+        await db.collection(REMINDERS_COLLECTION).doc(`${planId}_${date}`).set(
+          {
+            planId,
+            userId: String(item.userId || ''),
+            kind: String(item.kind || ''),
+            date,
+            mode: 'delegated',
+            sent: Number(item.sent) || 0,
+            failed: Number(item.failed) || 0,
+            finishedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+        saved += 1;
+      }
+      res.status(200).json({ ok: true, saved });
+    } catch (err) {
+      res.status(500).json({ error: `No se pudo guardar el registro del aviso: ${String(err)}` });
     }
   });
 }
