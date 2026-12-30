@@ -38,7 +38,7 @@ function normalizeSubject(raw: string): string {
 export default async (): Promise<Response> => {
   const secret = (process.env.PLAN_REMINDERS_SECRET || '').trim();
   const target = (
-    process.env.PLAN_REMINDERS_URL || 'https://veso-backend-alzjekdg5a-ue.a.run.app'
+    process.env.PLAN_REMINDERS_URL || 'https://veso-backend-1071097439720.us-east1.run.app'
   ).replace(/\/+$/, '');
 
   if (!secret) {
