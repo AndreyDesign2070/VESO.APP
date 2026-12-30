@@ -62,6 +62,8 @@ export interface PaymentAccount {
   holderName: string;
   holderId: string;
   qrImageUrl: string;
+  /** Link de pago (PayPal, DeUna, link bancario, etc.). Opcional. */
+  paymentLink?: string;
 }
 
 export interface SiteConfig {
@@ -253,7 +255,9 @@ export interface GiftCardRequest {
   resolvedByUserId: string | null;
   resolvedByName: string | null;
   note: string;
-  requestType?: 'nueva' | 'recarga';
+  requestType?: 'nueva' | 'recarga' | 'regalo';
+  targetUserId?: string | null;
+  targetName?: string;
   giftCardId?: string | null;
   paymentBank?: string;
   paymentReceipt?: string;

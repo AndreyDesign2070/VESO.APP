@@ -40,6 +40,13 @@ import {
   DEFAULT_NOTIFICATION_PRESETS,
 } from './vesoDefaults';
 import {
+  addOneMonthISO,
+  effectivePlanStatus,
+  normalizePlanDate,
+  planTodayISO,
+  type PlanRecord,
+} from './vesoPlans';
+import {
   VESO_APPS_SCRIPT_CODE,
   callAppsScript,
   driveFileToImageUrl,
@@ -2158,7 +2165,7 @@ export async function handleVesoApiRequest<T>(
     const me = await getCurrentProfile();
     if (!me) return { items: [], data: [], isFirstTime: false } as T;
     const colRef = collection(firestoreDb, 'giftCardRequests');
-    const q = isManagerRole(me.role)
+    const q = isOperationalRole(me.role)
       ? query(colRef, limit(100))
       : query(colRef, where('requesterUserId', '==', me.id), limit(50));
     const snap = await getDocs(q);
@@ -2184,8 +2191,18 @@ export async function handleVesoApiRequest<T>(
     if (!me) throw new Error('Inicia sesión para solicitar una Gift Card.');
     // Compute isFirstTime & bonusPoints server-side (ignore untrusted client values)
     const isRecharge = body.requestType === 'recarga' && Boolean(body.giftCardId);
+    const targetUserId = String(body.targetUserId || '').trim();
+    const isGift = !isRecharge && body.requestType === 'regalo' && targetUserId.length > 0;
+    if (isGift) {
+      if (targetUserId === me.id) throw new Error('No puedes regalarte una Gift Card a ti mismo.');
+      // No se lee el documento del otro paciente: las reglas no dejan que un paciente lea a otro.
+      // El destinatario viene del buscador del servidor, que ya verificó que existe.
+      if (Number(body.amountUsd || 0) > 50) {
+        throw new Error('El regalo máximo entre pacientes es de $50 USD.');
+      }
+    }
     let isFirstTime = false;
-    if (!isRecharge) {
+    if (!isRecharge && !isGift) {
       const myGcSnap = await getDocs(query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', me.id), limit(10))).catch(() => null);
       const hasVipCard = Boolean(
         myGcSnap?.docs.some((d) => {
@@ -2212,7 +2229,9 @@ export async function handleVesoApiRequest<T>(
       resolvedByUserId: null,
       resolvedByName: null,
       note: String(body.note || ''),
-      requestType: isRecharge ? 'recarga' : 'nueva',
+      requestType: isRecharge ? 'recarga' : isGift ? 'regalo' : 'nueva',
+      targetUserId: isGift ? targetUserId : null,
+      targetName: isGift ? String(body.targetName || '').slice(0, 160) : '',
       giftCardId: body.giftCardId || null,
       paymentBank: String(body.paymentBank || ''),
       paymentReceipt: String(body.paymentReceipt || ''),
@@ -2220,8 +2239,10 @@ export async function handleVesoApiRequest<T>(
     };
     await setDoc(doc(firestoreDb, 'giftCardRequests', id), reqDoc);
     await createNotificationDoc(me, {
-      title: 'Nueva solicitud de Gift Card',
-      body: `${reqDoc.fullName} solicitó $${reqDoc.amountUsd.toFixed(2)}.`,
+      title: isGift ? 'Nueva solicitud de regalo de Gift Card' : 'Nueva solicitud de Gift Card',
+      body: isGift
+        ? `${reqDoc.fullName} quiere regalar $${reqDoc.amountUsd.toFixed(2)} a ${reqDoc.targetName || 'otro paciente'}.`
+        : `${reqDoc.fullName} solicitó $${reqDoc.amountUsd.toFixed(2)}.`,
       category: 'vip',
       recipientRoles: ['superadmin', 'admin', 'gerente'],
     }).catch(() => undefined);
@@ -2230,7 +2251,7 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname.startsWith('/api/gift-card-requests/') && pathname.endsWith('/resolve') && method === 'POST') {
     const me = await getCurrentProfile();
-    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
     const reqId = pathname.split('/')[3];
     const reqRef = doc(firestoreDb, 'giftCardRequests', reqId);
     const snap = await getDoc(reqRef);
@@ -2248,7 +2269,19 @@ export async function handleVesoApiRequest<T>(
     });
     if (status === 'aprobada') {
       const bonusPts = Math.max(0, Math.round(Number(r.bonusPoints || 0)));
-      if (r.requestType === 'recarga' && r.giftCardId) {
+      if (r.requestType === 'regalo' && r.targetUserId) {
+        await handleVesoApiRequest('/api/gift-cards', {
+          method: 'POST',
+          body: JSON.stringify({
+            ownerUserId: r.targetUserId,
+            ownerName: r.targetName || 'Paciente VESO',
+            cardType: 'regalo_temporal',
+            balanceUsd: r.amountUsd,
+            points: 0,
+            note: `Regalo de ${r.fullName} (3 días)`,
+          }),
+        });
+      } else if (r.requestType === 'recarga' && r.giftCardId) {
         await handleVesoApiRequest(`/api/gift-cards/${r.giftCardId}/mutate`, {
           method: 'POST',
           body: JSON.stringify({
@@ -2283,6 +2316,164 @@ export async function handleVesoApiRequest<T>(
         }
       }
     }
+    return { ok: true } as T;
+  }
+
+  // ---------- 8b. PLANES Y MEMBRESÍAS (AURA / DERMALUX / ELIXIR) ----------
+  if (pathname === '/api/plan-registry' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { data: [] } as T;
+    const colRef = collection(firestoreDb, 'planRegistry');
+    const q = isOperationalRole(me.role)
+      ? query(colRef, limit(200))
+      : query(colRef, where('userId', '==', me.id), limit(20));
+    const snap = await getDocs(q);
+    const data = snap.docs
+      .map((d) => d.data() as PlanRecord)
+      .filter((r) => !r.deletedAt)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return { data } as T;
+  }
+
+  if (pathname === '/api/plan-registry' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión para solicitar tu plan.');
+    const planId = String(body.planId || '').trim();
+    const planName = String(body.planName || '').trim();
+    const planPrice = Math.max(0, Number(body.planPrice || 0));
+    if (!planId || !planName) throw new Error('Selecciona un plan válido.');
+    if (!Number.isFinite(planPrice)) throw new Error('El precio del plan no es válido.');
+
+    const mineSnap = await getDocs(
+      query(collection(firestoreDb, 'planRegistry'), where('userId', '==', me.id), limit(20))
+    ).catch(() => null);
+    const duplicated = mineSnap?.docs
+      .map((d) => d.data() as PlanRecord)
+      .some((r) => {
+        if (r.deletedAt || r.planId !== planId) return false;
+        const st = effectivePlanStatus(r);
+        return st === 'pendiente' || st === 'activo';
+      });
+    if (duplicated) {
+      throw new Error('Ya tienes una solicitud o una membresía activa de este plan.');
+    }
+
+    const now = nowIso();
+    const record: PlanRecord = {
+      id: makeId('pln'),
+      userId: me.id,
+      fullName: String(body.fullName || me.fullName).trim().slice(0, 160),
+      nationalId: String(body.nationalId || me.nationalId || '').trim().slice(0, 40),
+      planId,
+      planName: planName.slice(0, 120),
+      planPrice,
+      paymentDate: '',
+      nextPaymentDate: '',
+      status: 'activo',
+      cancelReason: '',
+      createdByUserId: me.id,
+      createdByName: me.fullName,
+      createdAt: now,
+      updatedAt: now,
+      confirmedByUserId: '',
+      confirmedByName: '',
+      confirmedAt: null,
+      paymentBank: String(body.paymentBank || '').slice(0, 140),
+      paymentReceipt: String(body.paymentReceipt || '').slice(0, 200),
+      paymentNote: String(body.paymentNote || '').slice(0, 600),
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'planRegistry', record.id), record);
+    await createNotificationDoc(me, {
+      title: 'Nueva solicitud de plan',
+      body: `${record.fullName} solicitó el plan ${record.planName} ($${record.planPrice.toFixed(2)}).`,
+      category: 'vip',
+      recipientRoles: ['superadmin', 'admin', 'gerente', 'empleado'],
+    }).catch(() => undefined);
+    return { plan: record } as T;
+  }
+
+  if (pathname.startsWith('/api/plan-registry/') && pathname.endsWith('/confirm') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
+    const planDocId = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'planRegistry', planDocId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Registro de plan no encontrado.');
+    const rec = snap.data() as PlanRecord;
+    if (rec.confirmedAt) throw new Error('Esta solicitud ya fue confirmada.');
+    if (rec.status === 'anulado') throw new Error('Esta solicitud fue anulada.');
+    const paymentDate = normalizePlanDate(body.paymentDate) || planTodayISO();
+    const nextPaymentDate = normalizePlanDate(body.nextPaymentDate) || addOneMonthISO(paymentDate);
+    await updateDoc(ref, {
+      status: 'activo',
+      paymentDate,
+      nextPaymentDate,
+      cancelReason: '',
+      confirmedByUserId: me.id,
+      confirmedByName: me.fullName,
+      confirmedAt: nowIso(),
+      updatedAt: nowIso(),
+    });
+    await createNotificationDoc(me, {
+      title: 'Tu plan VESO está activo',
+      body: `${rec.planName} confirmado. Próximo pago: ${nextPaymentDate}.`,
+      category: 'vip',
+      recipientUserIds: [rec.userId],
+    }).catch(() => undefined);
+    const updated = await getDoc(ref);
+    return { plan: updated.data() } as T;
+  }
+
+  if (pathname.startsWith('/api/plan-registry/') && pathname.endsWith('/mutate') && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
+    const planDocId = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'planRegistry', planDocId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Registro de plan no encontrado.');
+    const rec = snap.data() as PlanRecord;
+    const action = String(body.action || '');
+    const patch: Record<string, unknown> = { updatedAt: nowIso() };
+    if (action === 'reactivar') {
+      const base = normalizePlanDate(body.paymentDate) || planTodayISO();
+      patch.status = 'activo';
+      patch.paymentDate = base;
+      patch.nextPaymentDate = normalizePlanDate(body.nextPaymentDate) || addOneMonthISO(base);
+      patch.cancelReason = '';
+      if (!rec.confirmedAt) {
+        patch.confirmedByUserId = me.id;
+        patch.confirmedByName = me.fullName;
+        patch.confirmedAt = nowIso();
+      }
+    } else if (action === 'desactivar') {
+      patch.status = 'inactivo';
+      patch.cancelReason = String(body.reason || 'Inactivado por falta de pago').slice(0, 600);
+    } else if (action === 'anular') {
+      patch.status = 'anulado';
+      patch.cancelReason = String(body.reason || 'Membresía anulada').slice(0, 600);
+    } else if (action === 'fechas') {
+      const paymentDate = normalizePlanDate(body.paymentDate);
+      const nextPaymentDate = normalizePlanDate(body.nextPaymentDate);
+      if (!paymentDate && !nextPaymentDate) throw new Error('Indica una fecha válida.');
+      if (paymentDate) patch.paymentDate = paymentDate;
+      if (nextPaymentDate) patch.nextPaymentDate = nextPaymentDate;
+      if (rec.status === 'anulado') throw new Error('Un plan anulado no se puede reprogramar.');
+      patch.status = 'activo';
+      patch.cancelReason = '';
+    } else {
+      throw new Error('Acción no reconocida.');
+    }
+    await updateDoc(ref, patch);
+    const updated = await getDoc(ref);
+    return { plan: updated.data() } as T;
+  }
+
+  if (pathname.startsWith('/api/plan-registry/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Permiso denegado.');
+    const planDocId = pathname.split('/')[3];
+    await deleteDoc(doc(firestoreDb, 'planRegistry', planDocId));
     return { ok: true } as T;
   }
 
@@ -3091,6 +3282,7 @@ export function subscribeVesoLiveUpdates(
   callbacks: {
     onNotification?: (latestTitle?: string, latestBody?: string) => void;
     onGiftCardsChanged?: () => void;
+    onPlansChanged?: () => void;
     onBookingsChanged?: () => void;
     onGoalsChanged?: () => void;
     onConfigChanged?: () => void;
@@ -3181,6 +3373,24 @@ export function subscribeVesoLiveUpdates(
         )
       );
     }
+
+    const planQ = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role)
+      ? query(collection(firestoreDb, 'planRegistry'), limit(100))
+      : query(collection(firestoreDb, 'planRegistry'), where('userId', '==', user.id), limit(20));
+    let planInit = false;
+    unsubs.push(
+      onSnapshot(
+        planQ,
+        () => {
+          if (!planInit) {
+            planInit = true;
+            return;
+          }
+          callbacks.onPlansChanged?.();
+        },
+        (err) => console.warn('planRegistry snapshot:', err.message)
+      )
+    );
 
     if (['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role)) {
       unsubs.push(

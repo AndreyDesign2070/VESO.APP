@@ -29,6 +29,13 @@ import type {
   PublicUser,
   SiteConfig,
 } from '../lib/types';
+import {
+  effectivePlanStatus,
+  planBadgeLabel,
+  planStatusLabel,
+  planTodayISO,
+  type PlanRecord,
+} from '../lib/vesoPlans';
 
 interface MembershipVipViewProps {
   config: SiteConfig;
@@ -36,6 +43,7 @@ interface MembershipVipViewProps {
   allUsers?: PublicUser[];
   collaborators: CollaboratorPartner[];
   giftCards: GiftCardRecord[];
+  plans: PlanRecord[];
   selectedPartner: CollaboratorPartner | null;
   onSelectPartner: (p: CollaboratorPartner | null) => void;
   onRequireLogin: () => void;
@@ -48,6 +56,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   allUsers = [],
   collaborators,
   giftCards,
+  plans,
   selectedPartner,
   onSelectPartner,
   onRequireLogin,
@@ -67,6 +76,13 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [reqBank, setReqBank] = useState('');
   const [reqReceipt, setReqReceipt] = useState('');
   const [reqConfirmPassword, setReqConfirmPassword] = useState('');
+
+  // Planes y membresías (AURA / DERMALUX / ELIXIR)
+  const [selectedPlan, setSelectedPlan] = useState<{ id: string; name: string; price: number; description?: string } | null>(null);
+  const [planSearch, setPlanSearch] = useState('');
+  const [planDates, setPlanDates] = useState<Record<string, { paymentDate: string; nextPaymentDate: string }>>({});
+  const [planAction, setPlanAction] = useState<{ id: string; action: 'desactivar' | 'anular' } | null>(null);
+  const [planReason, setPlanReason] = useState('');
 
   // Regalo temporal de 3 días (mismo sistema de puntos que VIP)
   const [giftQuery, setGiftQuery] = useState('');
@@ -209,6 +225,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const openRequestModal = () => {
     if (!user) return onRequireLogin();
     if (!isPatient) return;
+    setSelectedPlan(null);
     setReqFullName(user.fullName);
     setReqNationalId(user.nationalId || user.formResponses?.cedula || '');
     setReqAmountUsd('');
@@ -287,15 +304,157 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       clearETagCache('/api/gift-cards');
       await loadRequests();
       onRefreshData();
+      const resolved = requests.find((r) => r.id === requestId);
+      const wasGift = resolved?.requestType === 'regalo';
       setFeedback({
         ok: true,
         text:
           action === 'aprobar'
-            ? 'Solicitud aprobada: Gift Card VESO emitida y puntos acreditados al paciente.'
+            ? wasGift
+              ? `Solicitud aprobada: Gift Card de regalo de 3 días emitida a nombre de ${resolved?.targetName || 'el destinatario'}.`
+              : 'Solicitud aprobada: Gift Card VESO emitida y puntos acreditados al paciente.'
             : 'Solicitud rechazada y paciente notificado.',
       });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo procesar la solicitud.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---------- Planes y membresías ----------
+  const isOperational = Boolean(user && ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role));
+  const myPlans = useMemo(
+    () => (user ? plans.filter((p) => p.userId === user.id) : []),
+    [plans, user]
+  );
+  const myActivePlan = useMemo(
+    () => myPlans.find((p) => effectivePlanStatus(p) === 'activo') || null,
+    [myPlans]
+  );
+  const planRowStatus = useCallback((plan: PlanRecord) => effectivePlanStatus(plan), []);
+
+  const filteredPlans = useMemo(() => {
+    const q = planSearch.trim().toLowerCase();
+    const rows = plans.filter((p) => !p.deletedAt);
+    const filtered = q
+      ? rows.filter(
+          (p) =>
+            p.fullName.toLowerCase().includes(q) ||
+            String(p.nationalId || '').toLowerCase().includes(q) ||
+            p.planName.toLowerCase().includes(q)
+        )
+      : rows;
+    return [...filtered].sort((a, b) => {
+      const rank = (p: PlanRecord) => (planRowStatus(p) === 'pendiente' ? 0 : 1);
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  }, [plans, planSearch, planRowStatus]);
+
+  const openPlanRequest = (tier: { id: string; name: string; monthlyPrice: number; description?: string }) => {
+    if (!user) return onRequireLogin();
+    if (!isPatient) return;
+    setSelectedPlan({
+      id: tier.id,
+      name: tier.name,
+      price: Number(tier.monthlyPrice || 0),
+      description: tier.description || '',
+    });
+    setReqFullName(user.fullName);
+    setReqNationalId(user.nationalId || user.formResponses?.cedula || '');
+    setReqAmountUsd(String(Number(tier.monthlyPrice || 0)));
+    setReqBank(bankOptions[0] || '');
+    setReqReceipt('');
+    setReqConfirmPassword('');
+    setFeedback(null);
+    setShowRequestModal(true);
+  };
+
+  const handleSubmitPlanRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isPatient || !selectedPlan || busy) return;
+    if (!reqFullName.trim() || reqNationalId.trim().length < 5) {
+      setFeedback({ ok: false, text: 'Ingresa tu nombre completo y una cédula válida.' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const composed = [
+        reqBank ? `Banco: ${reqBank}` : '',
+        reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      await apiRequest('/api/plan-registry', {
+        method: 'POST',
+        retries: 0,
+        body: JSON.stringify({
+          fullName: reqFullName.trim(),
+          nationalId: reqNationalId.trim(),
+          planId: selectedPlan.id,
+          planName: selectedPlan.name,
+          planPrice: selectedPlan.price,
+          paymentBank: reqBank.trim(),
+          paymentReceipt: reqReceipt.trim(),
+          paymentNote: composed,
+        }),
+      });
+      setShowRequestModal(false);
+      setSelectedPlan(null);
+      setReqReceipt('');
+      setReqBank('');
+      onRefreshData();
+      setFeedback({
+        ok: true,
+        text: `Solicitud del ${planBadgeLabel(selectedPlan.name)} enviada. El personal confirmará tu pago y tu plan quedará activo.`,
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPlan = async (plan: PlanRecord) => {
+    if (!isOperational || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/plan-registry/${plan.id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ paymentDate: planTodayISO() }),
+      });
+      onRefreshData();
+      setFeedback({ ok: true, text: `Pago confirmado: ${plan.fullName} ya tiene el ${planBadgeLabel(plan.planName)} activo.` });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo confirmar el pago.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePlanMutate = async (
+    plan: PlanRecord,
+    action: 'reactivar' | 'desactivar' | 'anular' | 'fechas',
+    extra: { reason?: string; paymentDate?: string; nextPaymentDate?: string } = {}
+  ) => {
+    if (!isOperational || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/plan-registry/${plan.id}/mutate`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...extra }),
+      });
+      setPlanAction(null);
+      setPlanReason('');
+      onRefreshData();
+      setFeedback({ ok: true, text: 'Registro de plan actualizado.' });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo actualizar el plan.' });
     } finally {
       setBusy(false);
     }
@@ -362,6 +521,40 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         giftReceipt.trim() ? `Comprobante: ${giftReceipt.trim()}` : '',
       ].filter(Boolean);
       const rawNote = giftNote.trim();
+      if (!isManager) {
+        // El paciente no emite la tarjeta: pide el regalo y el personal confirma el pago.
+        const target = giftResults.find((u) => u.id === giftTargetId);
+        await apiRequest('/api/gift-card-requests', {
+          method: 'POST',
+          retries: 0,
+          body: JSON.stringify({
+            fullName: user.fullName,
+            nationalId: user.nationalId || user.formResponses?.cedula || '',
+            amountUsd: amount,
+            requestType: 'regalo',
+            targetUserId: giftTargetId,
+            targetName: target?.fullName || '',
+            paymentBank: giftBank.trim(),
+            paymentReceipt: giftReceipt.trim(),
+            paymentNote: `${rawNote}${paymentParts.length ? ` · ${paymentParts.join(' · ')}` : ''}`.slice(0, 600),
+          }),
+        });
+        setGiftTargetId('');
+        setGiftQuery('');
+        setGiftResults([]);
+        setGiftBalance('');
+        setGiftPoints('');
+        setGiftBank('');
+        setGiftReceipt('');
+        setGiftNote('');
+        await loadRequests();
+        onRefreshData();
+        setFeedback({
+          ok: true,
+          text: `Solicitud de regalo enviada para ${target?.fullName || 'tu contacto'}. El personal confirmará el pago y la Gift Card de 3 días se emitirá a su nombre.`,
+        });
+        return;
+      }
       await apiRequest('/api/gift-cards', {
         method: 'POST',
         body: JSON.stringify({
@@ -688,33 +881,73 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
-      {/* Planes VIP (AURA / DERMALUX / ELIXIR) */}
+      {/* Planes VIP (AURA / DERMALUX / ELIXIR): el paciente los solicita desde aquí */}
       {(config.vipTiers || []).length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
-          {(config.vipTiers || []).map((tier, idx) => (
-            <div
-              key={tier.id}
-              className={`rounded-3xl border p-4 veso-bento-card ${
-                idx === 2
-                  ? 'border-[#412a56] bg-[#412a56] text-white veso-mesh-card'
-                  : 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
-              }`}
-            >
-              <p className={`text-[11px] font-bold uppercase tracking-wider ${idx === 2 ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
-                Plan VIP
-              </p>
-              <h3 className="mt-0.5 text-lg font-bold">{tier.name}</h3>
-              <p className="mt-1 text-2xl font-bold tabular-nums">
-                ${Number(tier.monthlyPrice || 0).toFixed(2)}{' '}
-                <span className={`text-xs font-medium ${idx === 2 ? 'text-white/75' : 'text-[#412a56]/70'}`}>/ mes</span>
-              </p>
-              {tier.description && (
-                <p className={`mt-1.5 text-xs ${idx === 2 ? 'text-white/80' : 'text-[#1d1822]/75'}`}>
-                  {tier.description}
+          {(config.vipTiers || []).map((tier, idx) => {
+            const myPlan = myPlans.find(
+              (p) => p.planId === tier.id && ['pendiente', 'activo'].includes(effectivePlanStatus(p))
+            );
+            const dark = idx === 2;
+            const cardClass = `rounded-3xl border p-4 veso-bento-card ${
+              dark ? 'border-[#412a56] bg-[#412a56] text-white veso-mesh-card' : 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
+            }`;
+            const body = (
+              <>
+                <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
+                  Plan VIP
                 </p>
-              )}
-            </div>
-          ))}
+                <h3 className="mt-0.5 text-lg font-bold">{tier.name}</h3>
+                <p className="mt-1 text-2xl font-bold tabular-nums">
+                  ${Number(tier.monthlyPrice || 0).toFixed(2)}{' '}
+                  <span className={`text-xs font-medium ${dark ? 'text-white/75' : 'text-[#412a56]/70'}`}>/ mes</span>
+                </p>
+                {tier.description && (
+                  <p className={`mt-1.5 text-xs ${dark ? 'text-white/80' : 'text-[#1d1822]/75'}`}>{tier.description}</p>
+                )}
+                {myPlan ? (
+                  <span
+                    className={`mt-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                      effectivePlanStatus(myPlan) === 'pendiente'
+                        ? 'bg-[#ffb5c0] text-[#412a56]'
+                        : dark
+                          ? 'bg-white/15 text-[#ffb5c0]'
+                          : 'bg-[#412a56] text-[#ffb5c0]'
+                    }`}
+                  >
+                    {effectivePlanStatus(myPlan) === 'pendiente' ? 'Solicitud pendiente de pago' : 'Tu plan está activo'}
+                  </span>
+                ) : isPatient ? (
+                  <span
+                    className={`mt-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                      dark ? 'bg-[#ffb5c0] text-[#412a56]' : 'bg-[#412a56] text-[#ffb5c0]'
+                    }`}
+                  >
+                    Solicitar plan
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                ) : (
+                  <span className={`mt-3 block text-[11px] font-semibold ${dark ? 'text-white/70' : 'text-[#1d1822]/60'}`}>
+                    Lo solicita el paciente desde su cuenta.
+                  </span>
+                )}
+              </>
+            );
+            return isPatient ? (
+              <button
+                key={tier.id}
+                type="button"
+                onClick={() => openPlanRequest(tier)}
+                className={`${cardClass} text-left transition-transform hover:scale-[1.01] cursor-pointer`}
+              >
+                {body}
+              </button>
+            ) : (
+              <div key={tier.id} className={cardClass}>
+                {body}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -776,10 +1009,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                         className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                           r.requestType === 'recarga'
                             ? 'bg-[#ffb5c0] text-[#412a56]'
-                            : 'bg-[#412a56] text-white'
+                            : r.requestType === 'regalo'
+                              ? 'bg-[#e290a5] text-white'
+                              : 'bg-[#412a56] text-white'
                         }`}
                       >
-                        {r.requestType === 'recarga' ? 'RECARGA' : 'PEDIDO'}
+                        {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
                       </span>
                       <span className="text-xs text-[#1d1822]/65">@{r.requesterUsername} · CI {r.nationalId}</span>
                       {r.isFirstTime && r.bonusPoints > 0 && (
@@ -790,6 +1025,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                     </div>
                     <p className="mt-0.5 text-xs font-semibold text-[#412a56] tabular-nums">
                       Valor solicitado: ${r.amountUsd.toFixed(2)} USD
+                      {r.requestType === 'regalo' && r.targetName ? ` · para ${r.targetName}` : ''}
                       {r.paymentNote ? ` · ${r.paymentNote}` : ''} · {new Date(r.createdAt).toLocaleString('es-EC')}
                     </p>
                   </div>
@@ -834,6 +1070,224 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
+      {/* Registro de planes (personal operativo) */}
+      {isOperational && (
+        <div className="space-y-3 rounded-3xl border border-[#e5dce9] bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
+              <Award className="h-5 w-5 text-[#e290a5]" />
+              Registro de planes ({filteredPlans.length})
+            </h3>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#412a56]/60" />
+              <input
+                type="text"
+                value={planSearch}
+                onChange={(e) => setPlanSearch(e.target.value)}
+                placeholder="Buscar por nombre o cédula…"
+                className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white pl-9 pr-3 text-sm focus:border-[#412a56] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {filteredPlans.length === 0 ? (
+            <p className="rounded-2xl bg-[#f6f3f8] p-4 text-center text-sm text-[#1d1822]/65">
+              {planSearch.trim()
+                ? 'No hay planes que coincidan con esa búsqueda.'
+                : 'Todavía no hay solicitudes ni membresías registradas.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-[#e5dce9]">
+              {filteredPlans.map((plan) => {
+                const st = effectivePlanStatus(plan);
+                const dates = planDates[plan.id] || {
+                  paymentDate: plan.paymentDate || '',
+                  nextPaymentDate: plan.nextPaymentDate || '',
+                };
+                const chip =
+                  st === 'activo'
+                    ? 'bg-[#412a56] text-white'
+                    : st === 'pendiente'
+                      ? 'bg-[#ffb5c0] text-[#412a56]'
+                      : st === 'inactivo'
+                        ? 'border border-[#e290a5] bg-[#fff0f3] text-[#412a56]'
+                        : 'bg-[#f6f3f8] text-[#412a56]/70';
+                return (
+                  <div key={plan.id} className="space-y-2 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-bold text-[#412a56]">{plan.fullName}</p>
+                          <span className="rounded-md bg-[#412a56] px-2 py-0.5 text-[10px] font-bold uppercase text-[#ffb5c0]">
+                            {planBadgeLabel(plan.planName)}
+                          </span>
+                          <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${chip}`}>
+                            {planStatusLabel(st)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#1d1822]/65 tabular-nums">
+                          CI {plan.nationalId || '—'} · ${Number(plan.planPrice || 0).toFixed(2)} / mes
+                          {plan.confirmedByName ? ` · confirmó ${plan.confirmedByName}` : ''}
+                          {plan.cancelReason ? ` · ${plan.cancelReason}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {st === 'pendiente' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleConfirmPlan(plan)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                              Confirmar pago
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setPlanAction({ id: plan.id, action: 'anular' });
+                                setPlanReason('Solicitud rechazada');
+                              }}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Rechazar
+                            </button>
+                          </>
+                        )}
+                        {st !== 'pendiente' && st !== 'anulado' && (
+                          <>
+                            {st === 'inactivo' ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handlePlanMutate(plan, 'reactivar')}
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5 text-[#ffb5c0]" />
+                                Reactivar
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setPlanAction({ id: plan.id, action: 'desactivar' });
+                                  setPlanReason('Inactivado por falta de pago');
+                                }}
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer"
+                              >
+                                <Clock className="h-3.5 w-3.5" />
+                                Inactivar
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setPlanAction({ id: plan.id, action: 'anular' });
+                                setPlanReason('Membresía anulada');
+                              }}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Anular
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {st !== 'pendiente' && st !== 'anulado' && (
+                      <div className="flex flex-wrap items-end gap-2 rounded-2xl bg-[#f6f3f8] p-3">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#412a56]/70">Fecha de pago</label>
+                          <input
+                            type="date"
+                            value={dates.paymentDate}
+                            onChange={(e) =>
+                              setPlanDates((prev) => ({
+                                ...prev,
+                                [plan.id]: { ...dates, paymentDate: e.target.value },
+                              }))
+                            }
+                            className="mt-0.5 min-h-[36px] rounded-xl border border-[#e5dce9] bg-white px-2 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#412a56]/70">Próximo pago</label>
+                          <input
+                            type="date"
+                            value={dates.nextPaymentDate}
+                            onChange={(e) =>
+                              setPlanDates((prev) => ({
+                                ...prev,
+                                [plan.id]: { ...dates, nextPaymentDate: e.target.value },
+                              }))
+                            }
+                            className="mt-0.5 min-h-[36px] rounded-xl border border-[#e5dce9] bg-white px-2 text-xs tabular-nums"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handlePlanMutate(plan, 'fechas', {
+                              paymentDate: dates.paymentDate,
+                              nextPaymentDate: dates.nextPaymentDate,
+                            })
+                          }
+                          className="min-h-[36px] rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Guardar fecha
+                        </button>
+                        <span className="text-[10px] text-[#1d1822]/60">
+                          Se muestra inactivo 3 días después del próximo pago.
+                        </span>
+                      </div>
+                    )}
+
+                    {planAction?.id === plan.id && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#e290a5] bg-[#fff0f3] p-3">
+                        <input
+                          type="text"
+                          value={planReason}
+                          onChange={(e) => setPlanReason(e.target.value)}
+                          placeholder="Motivo"
+                          className="min-h-[36px] flex-1 rounded-xl border border-[#e5dce9] bg-white px-3 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handlePlanMutate(plan, planAction.action, { reason: planReason.trim() || undefined })
+                          }
+                          className="min-h-[36px] rounded-xl bg-[#412a56] px-3 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Confirmar {planAction.action === 'anular' ? 'anulación' : 'inactivación'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPlanAction(null);
+                            setPlanReason('');
+                          }}
+                          className="min-h-[36px] rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Historial de solicitudes propias y regalos para el paciente (con etiquetas PEDIDO / RECARGA / REGALO) */}
       {isPatient && (requests.length > 0 || myGiftMovements.length > 0) && (
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-3">
@@ -850,7 +1304,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           : 'bg-[#412a56] text-white'
                       }`}
                     >
-                      {r.requestType === 'recarga' ? 'RECARGA' : 'PEDIDO'}
+                      {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
                     </span>
                     <p className="font-bold text-[#412a56] tabular-nums">
                       ${r.amountUsd.toFixed(2)} USD · CI {r.nationalId}
@@ -1219,7 +1673,11 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               )}
 
               <p className="rounded-xl bg-[#fff0f3] px-3 py-2 text-[11px] font-semibold text-[#412a56]">
-                Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>3 días</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.
+                {isManager ? (
+                  <>Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>3 días</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                ) : (
+                  <>Regalo temporal: máximo <strong>$50 USD</strong> y vigencia de <strong>3 días</strong>. Al enviar, el personal confirma tu pago y la Gift Card se emite a nombre de la persona que elijas, con el mensaje <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1341,14 +1799,16 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           aria-modal="true"
         >
           <form
-            onSubmit={handleSubmitGiftCardRequest}
+            onSubmit={selectedPlan ? handleSubmitPlanRequest : handleSubmitGiftCardRequest}
             className="w-full max-w-md space-y-4 rounded-3xl bg-white p-6 shadow-2xl veso-fade-in"
           >
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#ffb5c0]">Gift Card oficial VESO</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#ffb5c0]">
+                  {selectedPlan ? 'Plan mensual VESO' : 'Gift Card oficial VESO'}
+                </p>
                 <h3 className="text-lg font-bold text-[#412a56]">
-                  {myVipCard ? 'Recargar Gift Card' : 'Pedir Gift Card'}
+                  {selectedPlan ? `Solicitar ${planBadgeLabel(selectedPlan.name)}` : myVipCard ? 'Recargar Gift Card' : 'Pedir Gift Card'}
                 </h3>
               </div>
               <button
@@ -1361,7 +1821,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               </button>
             </div>
 
-            {!myVipCard && isFirstTime && (
+            {!selectedPlan && !myVipCard && isFirstTime && (
               <div className="flex items-center gap-2 rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] px-3.5 py-2.5 text-xs font-bold text-[#412a56]">
                 <Award className="h-4 w-4 shrink-0 text-[#412a56]" />
                 <span>+25 puntos de regalo al ser la primera vez</span>
@@ -1394,19 +1854,53 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#412a56]">Valor (USD) *</label>
-                <input
-                  required
-                  type="number"
-                  min={1}
-                  step="0.01"
-                  value={reqAmountUsd}
-                  onChange={(e) => setReqAmountUsd(e.target.value)}
-                  placeholder="0.00"
-                  className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm tabular-nums focus:border-[#412a56] focus:outline-none"
-                />
+                <label className="block text-xs font-semibold text-[#412a56]">
+                  {selectedPlan ? 'Valor mensual' : 'Valor (USD) *'}
+                </label>
+                {selectedPlan ? (
+                  <div className="mt-1 flex min-h-[44px] items-center rounded-xl border border-[#e5dce9] bg-[#f6f3f8] px-3.5 text-sm font-bold text-[#412a56] tabular-nums">
+                    ${selectedPlan.price.toFixed(2)} / mes
+                  </div>
+                ) : (
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    value={reqAmountUsd}
+                    onChange={(e) => setReqAmountUsd(e.target.value)}
+                    placeholder="0.00"
+                    className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm tabular-nums focus:border-[#412a56] focus:outline-none"
+                  />
+                )}
               </div>
             </div>
+
+            {selectedPlan && (
+              <div className="rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] p-3.5 text-xs text-[#412a56]">
+                {(config.paymentAccounts || []).length === 0 ? (
+                  <p className="font-semibold">
+                    La clínica todavía no publica una cuenta bancaria. Adjunta tu comprobante y el personal confirmará tu pago.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="font-bold uppercase tracking-wide">Datos para tu pago</p>
+                    {(config.paymentAccounts || []).map((acc) => (
+                      <div key={acc.id} className="rounded-xl bg-white px-3 py-2">
+                        <p className="font-bold">{acc.bankName} · {acc.accountType}</p>
+                        {acc.accountNumber && <p className="tabular-nums">Cuenta: {acc.accountNumber}</p>}
+                        {acc.holderName && <p>Titular: {acc.holderName}{acc.holderId ? ` · ${acc.holderId}` : ''}</p>}
+                        {acc.paymentLink && (
+                          <a href={acc.paymentLink} target="_blank" rel="noreferrer" className="font-semibold underline">
+                            Abrir link de pago
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Lista desplegable de Bancos + Número de comprobante lado a lado */}
             <div className="grid grid-cols-2 gap-3">
@@ -1440,6 +1934,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               </div>
             </div>
 
+            {!selectedPlan && (
             <div>
               <label className="block text-xs font-semibold text-[#412a56]">Confirmar contraseña *</label>
               <PasswordInput
@@ -1451,6 +1946,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] pl-3.5 text-sm focus:border-[#412a56] focus:outline-none"
               />
             </div>
+            )}
 
             <div className="flex gap-2 pt-1">
               <button
@@ -1465,7 +1961,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 disabled={busy}
                 className="flex-1 min-h-[46px] rounded-xl bg-[#412a56] text-sm font-semibold text-white hover:bg-[#352147] disabled:opacity-60 cursor-pointer"
               >
-                {busy ? 'Enviando…' : myVipCard ? 'Solicitar recarga' : 'Solicitar'}
+                {busy ? 'Enviando…' : selectedPlan ? 'Enviar solicitud' : myVipCard ? 'Solicitar recarga' : 'Solicitar'}
               </button>
             </div>
           </form>

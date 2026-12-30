@@ -791,6 +791,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
           holderName: '',
           holderId: '',
           qrImageUrl: '',
+          paymentLink: '',
         },
       ],
     }));
@@ -1238,6 +1239,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <input value={acc.accountNumber} onChange={(e) => { const next = [...draft.paymentAccounts]; next[idx] = { ...acc, accountNumber: e.target.value }; setDraft({ ...draft, paymentAccounts: next }); }} placeholder="Número de cuenta" className="min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums" />
                 <input value={acc.holderName} onChange={(e) => { const next = [...draft.paymentAccounts]; next[idx] = { ...acc, holderName: e.target.value }; setDraft({ ...draft, paymentAccounts: next }); }} placeholder="Titular" className="min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
                 <input value={acc.holderId} onChange={(e) => { const next = [...draft.paymentAccounts]; next[idx] = { ...acc, holderId: e.target.value }; setDraft({ ...draft, paymentAccounts: next }); }} placeholder="RUC / Cédula" className="min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
+                <input value={acc.paymentLink || ''} onChange={(e) => { const next = [...draft.paymentAccounts]; next[idx] = { ...acc, paymentLink: e.target.value }; setDraft({ ...draft, paymentAccounts: next }); }} placeholder="Link de pago (opcional)" className="min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm sm:col-span-2" />
                 <div className="flex gap-2">
                   <label className="flex-1 inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-semibold text-[#412a56]">
                     <Upload className="h-3.5 w-3.5 text-[#e290a5]" />

@@ -296,7 +296,35 @@ service cloud.firestore {
         && isOptStr(data, 'giftCardId', 128)
         && isOptStr(data, 'paymentBank', 140)
         && isOptStr(data, 'paymentReceipt', 200)
-        && isOptStr(data, 'paymentNote', 600);
+        && isOptStr(data, 'paymentNote', 600)
+        && isOptStr(data, 'targetUserId', 128)
+        && isOptStr(data, 'targetName', 160);
+    }
+
+    function isValidPlanRecord(data) {
+      return data.keys().hasAll(['id', 'userId', 'fullName', 'planId', 'planName', 'planPrice', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isReqStr(data, 'userId', 128)
+        && isReqStr(data, 'fullName', 160)
+        && isOptStr(data, 'nationalId', 40)
+        && isReqStr(data, 'planId', 64)
+        && isReqStr(data, 'planName', 120)
+        && (data.planPrice is number) && data.planPrice >= 0 && data.planPrice <= 100000
+        && isOptStr(data, 'paymentDate', 20)
+        && isOptStr(data, 'nextPaymentDate', 20)
+        && (data.status in ['activo', 'inactivo', 'anulado'])
+        && isReqStr(data, 'createdAt', 60)
+        && isReqStr(data, 'updatedAt', 60)
+        && isOptStr(data, 'cancelReason', 600)
+        && isOptStr(data, 'createdByUserId', 128)
+        && isOptStr(data, 'createdByName', 160)
+        && isOptStr(data, 'confirmedByUserId', 128)
+        && isOptStr(data, 'confirmedByName', 160)
+        && isOptStr(data, 'confirmedAt', 60)
+        && isOptStr(data, 'paymentBank', 140)
+        && isOptStr(data, 'paymentReceipt', 200)
+        && isOptStr(data, 'paymentNote', 600)
+        && isOptStr(data, 'deletedAt', 60);
     }
 
     function isValidBooking(data) {
@@ -663,8 +691,8 @@ service cloud.firestore {
     }
 
     match /giftCardRequests/{reqId} {
-      allow get: if isValidId(reqId) && isSignedIn() && (existing().requesterUserId == request.auth.uid || isManager());
-      allow list: if isSignedIn() && (resource.data.requesterUserId == request.auth.uid || isManager());
+      allow get: if isValidId(reqId) && isSignedIn() && (existing().requesterUserId == request.auth.uid || isOperational());
+      allow list: if isSignedIn() && (resource.data.requesterUserId == request.auth.uid || isOperational());
       allow create: if isValidId(reqId)
         && isSignedIn()
         && isValidGiftCardRequest(incoming())
@@ -677,8 +705,30 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().requesterUserId == existing().requesterUserId
         && incoming().createdAt == existing().createdAt
-        && isManager();
+        && isOperational();
       allow delete: if isValidId(reqId) && isAdmin();
+    }
+
+    match /planRegistry/{planDocId} {
+      allow get: if isValidId(planDocId) && isSignedIn() && (existing().userId == request.auth.uid || isOperational());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isOperational());
+      allow create: if isValidId(planDocId)
+        && isSignedIn()
+        && isValidPlanRecord(incoming())
+        && incoming().id == planDocId
+        && incoming().userId == request.auth.uid
+        && incoming().get('confirmedAt', null) == null
+        && incoming().status == 'activo'
+        && incoming().get('createdByUserId', '') == request.auth.uid;
+      allow update: if isValidId(planDocId)
+        && isSignedIn()
+        && isValidPlanRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().planId == existing().planId
+        && incoming().createdAt == existing().createdAt
+        && isOperational();
+      allow delete: if isValidId(planDocId) && isAdmin();
     }
 
     match /bookings/{bookingId} {

@@ -71,6 +71,7 @@ import type {
   StaffAgendaEntry,
   TreatmentProgressEntry,
 } from './lib/types';
+import { effectivePlanStatus, planBadgeLabel, type PlanRecord } from './lib/vesoPlans';
 
 // Carga diferida y código dividido por pantalla (reglas 27 y 29)
 const CollaboratorScannerPage = lazy(() => import('./components/CollaboratorScannerPage'));
@@ -187,6 +188,7 @@ export default function App() {
   const [modalSpecialty, setModalSpecialty] = useState<SpecialtyItem | null>(null);
   const [selectedPartner, setSelectedPartner] = useState<CollaboratorPartner | null>(null);
   const [giftCards, setGiftCards] = useState<GiftCardRecord[]>([]);
+  const [planRecords, setPlanRecords] = useState<PlanRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifPresets, setNotifPresets] = useState<Array<{ id: string; title: string; body: string; category: string }>>([]);
@@ -278,6 +280,7 @@ export default function App() {
   const loadProtectedData = useCallback(async (currentUser: PublicUser | null) => {
     if (!currentUser) {
       setGiftCards([]);
+      setPlanRecords([]);
       setBookings([]);
       setNotifications([]);
       setTreatmentLogs([]);
@@ -292,7 +295,7 @@ export default function App() {
     const opr = mgr || currentUser.role === 'empleado';
     const stf = opr || currentUser.role === 'colaborador';
 
-    const [gcRes, bokRes, ntfRes, trtRes, golRes, agRes, usrRes, srvRes] = await Promise.all([
+    const [gcRes, bokRes, ntfRes, trtRes, golRes, agRes, usrRes, srvRes, planRes] = await Promise.all([
       currentUser.role !== 'colaborador'
         ? apiRequest<{ data: GiftCardRecord[] }>('/api/gift-cards?limit=50').catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] }),
@@ -315,9 +318,11 @@ export default function App() {
       mgr
         ? apiRequest<{ items: ServiceItem[] }>('/api/services', { useETag: false }).catch(() => ({ items: [] }))
         : Promise.resolve({ items: [] }),
+      apiRequest<{ data: PlanRecord[] }>('/api/plan-registry', { useETag: false }).catch(() => ({ data: [] })),
     ]);
 
     setGiftCards(gcRes.data || []);
+    setPlanRecords(planRes.data || []);
     setBookings(bokRes.data || []);
     setNotifications(ntfRes.data || []);
     setNotifPresets(ntfRes.presets || []);
@@ -398,6 +403,10 @@ export default function App() {
       },
       onGiftCardsChanged: () => {
         clearETagCache('/api/gift-cards');
+        loadProtectedData(user);
+      },
+      onPlansChanged: () => {
+        clearETagCache('/api/plan-registry');
         loadProtectedData(user);
       },
       onBookingsChanged: () => {
@@ -623,6 +632,7 @@ export default function App() {
     { id: 'escaner_qr', label: 'Escáner QR', icon: <QrCode className="h-4 w-4" />, show: canUseQrScanner },
     ...(canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'seguimiento', label: 'Seguimiento', icon: <HeartPulse className="h-4 w-4" />, show: true },
+    { id: 'membresias', label: 'Membresías', icon: <CreditCard className="h-4 w-4" />, show: true },
     ...(!canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'metas', label: 'Empleados', icon: <CheckSquare className="h-4 w-4" />, show: isStaff },
     { id: 'estadisticas', label: 'Estadísticas y roles', icon: <BarChart3 className="h-4 w-4" />, show: isManager },
@@ -665,6 +675,10 @@ export default function App() {
     user.role === 'paciente'
       ? giftCards.find((g) => g.ownerUserId === user.id && g.status !== 'anulada' && !g.deletedAt)
       : undefined;
+  const myActivePlan =
+    user.role === 'paciente'
+      ? planRecords.find((p) => p.userId === user.id && effectivePlanStatus(p) === 'activo') || null
+      : null;
   const managerServices = allServices.length > 0 ? allServices : services;
 
   return (
@@ -1079,6 +1093,12 @@ export default function App() {
                             <p className="text-[11px] font-medium text-white/75">
                               @{user.username}
                             </p>
+                            {myActivePlan && (
+                              <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#412a56]">
+                                <Award className="h-3 w-3" />
+                                {planBadgeLabel(myActivePlan.planName)}
+                              </span>
+                            )}
                           </div>
                         )}
                         <img
@@ -1089,6 +1109,38 @@ export default function App() {
                       </div>
                     </div>
                   </section>
+
+                  {/* Plan activo del paciente */}
+                  {myActivePlan && (
+                    <section>
+                      <button
+                        type="button"
+                        onClick={() => navigate('membresias')}
+                        className="w-full overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white p-4 text-left transition-transform hover:scale-[1.005] cursor-pointer sm:flex sm:items-center sm:justify-between sm:gap-4 veso-bento-card"
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#412a56] text-[#ffb5c0] veso-mesh-card">
+                            <Award className="h-7 w-7" />
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wide text-[#412a56]/75">
+                              Tu membresía VESO
+                            </p>
+                            <p className="text-base font-bold text-[#412a56]">
+                              {planBadgeLabel(myActivePlan.planName)}
+                            </p>
+                            <p className="text-xs text-[#1d1822]/70 tabular-nums">
+                              ${Number(myActivePlan.planPrice || 0).toFixed(2)} / mes
+                              {myActivePlan.nextPaymentDate ? ` · próximo pago ${myActivePlan.nextPaymentDate}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="mt-3 inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#412a56] px-4 text-xs font-bold text-[#ffb5c0] sm:mt-0">
+                          Ver mi plan
+                        </span>
+                      </button>
+                    </section>
+                  )}
 
                   {/* Gift Card activa del paciente (solo si posee una) */}
                   {myActiveGiftCard && (
@@ -1420,6 +1472,7 @@ export default function App() {
                   allUsers={allUsers}
                   collaborators={collaborators}
                   giftCards={giftCards}
+                  plans={planRecords}
                   selectedPartner={selectedPartner}
                   onSelectPartner={setSelectedPartner}
                   onRequireLogin={() => setShowAuth(true)}
