@@ -274,7 +274,7 @@ export function registerPlanReminderRoutes(app: Express): void {
           }
         } else {
           const existingClaim = await claimRef.get();
-          if (existingClaim.exists) {
+          if (existingClaim.exists && (Number((existingClaim.data() || {}).sent) || 0) > 0) {
             summary.alreadySent += 1;
             summary.plans.push({ id: planId, kind, sent: 0, failed: 0, skipped: 'ya se envió hoy' });
             continue;
