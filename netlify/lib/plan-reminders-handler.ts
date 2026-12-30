@@ -100,6 +100,7 @@ export async function runPlanReminders(): Promise<Response> {
     });
   }
   webpush.setVapidDetails(subject, publicKey, privateKey);
+ console.log("[vapid] match", (()=>{const e=require("crypto").createECDH("prime256v1");e.setPrivateKey(Buffer.from(privateKey,"base64url"));return e.getPublicKey().toString("base64url")===publicKey})());
 
   const perPlan = new Map<string, { planId: string; kind: string; userId: string; sent: number; failed: number }>();
   const staleSubIds: string[] = [];
