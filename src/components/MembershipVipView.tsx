@@ -95,7 +95,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [giftBank, setGiftBank] = useState('');
   const [giftReceipt, setGiftReceipt] = useState('');
   const [giftBalance, setGiftBalance] = useState<string>('');
-  const [giftPoints, setGiftPoints] = useState<string>('');
+  const [minGiftPoints, setMinGiftPoints] = useState<number | null>(null);
   const [expandedTxCards, setExpandedTxCards] = useState<Record<string, boolean>>({});
 
   // Lista compacta filtrable de Gift Cards para Gerente / Admin / SuperAdmin
@@ -205,6 +205,26 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   useEffect(() => {
     loadRequests();
   }, [loadRequests, giftCards]);
+
+  const loadMinGiftPoints = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ points: number }>('/api/gift-cards/min-points', { useETag: false });
+      setMinGiftPoints(Math.max(0, Math.round(Number(res.points) || 0)));
+    } catch {
+      setMinGiftPoints(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isManager) return;
+    loadMinGiftPoints();
+  }, [isManager, loadMinGiftPoints]);
+
+  // Al abrir el formulario de regalo se refresca el mínimo vigente en ese momento.
+  useEffect(() => {
+    if (isManager || !giftTargetId) return;
+    loadMinGiftPoints();
+  }, [isManager, giftTargetId, loadMinGiftPoints]);
 
   useEffect(() => {
     if (user?.fullName && !reqFullName) {
@@ -543,7 +563,6 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         setGiftQuery('');
         setGiftResults([]);
         setGiftBalance('');
-        setGiftPoints('');
         setGiftBank('');
         setGiftReceipt('');
         setGiftNote('');
@@ -561,7 +580,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           ownerUserId: giftTargetId,
           cardType: 'regalo_temporal',
           balanceUsd: amount,
-          points: isManager ? Math.max(0, issuePoints) : Math.max(0, Number(giftPoints) || 0),
+          points: Math.max(0, issuePoints),
           startDate: giftStartDate || undefined,
           note: `${rawNote}${paymentParts.length ? ` · ${paymentParts.join(' · ')}` : ''}`,
         }),
@@ -570,7 +589,6 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setGiftQuery('');
       setGiftResults([]);
       setGiftBalance('');
-      setGiftPoints('');
       setGiftBank('');
       setGiftReceipt('');
       setGiftNote('');
@@ -1603,20 +1621,29 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-[#412a56]">Puntos iniciales (VIP o regalo)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={isManager ? issuePoints : giftPoints}
-                    onChange={(e) => {
-                      if (isManager) {
-                        setIssuePoints(Math.max(0, Number(e.target.value) || 0));
-                      } else {
-                        setGiftPoints(e.target.value);
-                      }
-                    }}
-                    placeholder="0"
-                    className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
-                  />
+                  {isManager ? (
+                    <input
+                      type="number"
+                      min={0}
+                      value={issuePoints}
+                      onChange={(e) => setIssuePoints(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="0"
+                      className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                    />
+                  ) : (
+                    <>
+                      <div
+                        aria-readonly="true"
+                        aria-label="Puntos iniciales calculados automáticamente"
+                        className="mt-1 flex min-h-[44px] items-center rounded-xl border border-[#e5dce9] bg-[#f6f3f8] px-3.5 text-sm font-bold text-[#412a56] tabular-nums"
+                      >
+                        {minGiftPoints === null ? '—' : `${minGiftPoints} pts`}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-[#1d1822]/70">
+                        Se calcula automáticamente: es el puntaje del servicio más barato. Lo fija el personal al confirmar el pago.
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
 

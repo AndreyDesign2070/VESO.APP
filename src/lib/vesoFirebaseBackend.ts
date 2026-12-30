@@ -2065,6 +2065,13 @@ export async function handleVesoApiRequest<T>(
   }
 
   // ---------- 8. GIFT CARDS & REQUESTS ----------
+  if (pathname === '/api/gift-cards/min-points' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    const points = await computeGiftCardMinPoints();
+    return { points } as T;
+  }
+
   if (pathname === '/api/gift-cards' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
@@ -2293,6 +2300,9 @@ export async function handleVesoApiRequest<T>(
     if (status === 'aprobada') {
       const bonusPts = Math.max(0, Math.round(Number(r.bonusPoints || 0)));
       if (r.requestType === 'regalo' && r.targetUserId) {
+        // Los puntos del regalo NUNCA vienen del cliente: se calculan aqui, al confirmar el pago,
+        // como el minimo de pointsAwarded (> 0) entre los servicios activos de ese momento.
+        // Cualquier "points" que haya mandado la peticion se ignora.
         const giftPoints = await computeGiftCardMinPoints();
         await handleVesoApiRequest('/api/gift-cards', {
           method: 'POST',
