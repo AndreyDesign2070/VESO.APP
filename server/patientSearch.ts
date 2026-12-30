@@ -19,21 +19,29 @@ let cachedApp: App | null = null;
 let cachedDb: Firestore | null = null;
 let cachedAuth: Auth | null = null;
 
-function readProjectId(): string {
+function readConfig(): FirebaseAppletConfig {
   const raw = JSON.parse(
     fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')
   ) as FirebaseAppletConfig;
   if (!raw?.projectId || raw.projectId === 'remixed-project-id') {
     throw new Error('Firebase no está configurado correctamente en firebase-applet-config.json.');
   }
-  return raw.projectId;
+  return raw;
 }
 
 function getServices(): { db: Firestore; auth: Auth } {
+  // La app vive en una base de Firestore con nombre propio (firestoreDatabaseId), no en
+  // "(default)". Si se abre el Firestore sin ese id, el Admin SDK consulta una base que no
+  // existe en el proyecto y Firestore responde 5 NOT_FOUND (la búsqueda de pacientes daba 500).
+  const config = readConfig();
   if (!cachedApp) {
-    cachedApp = getApps().length ? getApp() : initializeApp({ projectId: readProjectId() });
+    cachedApp = getApps().length ? getApp() : initializeApp({ projectId: config.projectId });
   }
-  if (!cachedDb) cachedDb = getFirestore(cachedApp);
+  if (!cachedDb) {
+    cachedDb = config.firestoreDatabaseId
+      ? getFirestore(cachedApp, config.firestoreDatabaseId)
+      : getFirestore(cachedApp);
+  }
   if (!cachedAuth) cachedAuth = getAuth(cachedApp);
   return { db: cachedDb, auth: cachedAuth };
 }
