@@ -125,7 +125,7 @@ export async function runPlanReminders(): Promise<Response> {
         } else {
           counter.failed += 1;
         }
-        console.error('[plan-reminders] envío fallido', statusCode || String(err));
+        console.error('[plan-reminders] envío fallido', statusCode || String(err), (err && (err.body || err.message)) || '');
       }
     })
   );
