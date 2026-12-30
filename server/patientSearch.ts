@@ -46,12 +46,50 @@ function getServices(): { db: Firestore; auth: Auth } {
   return { db: cachedDb, auth: cachedAuth };
 }
 
+// Caché corta del listado de pacientes. La búsqueda es por coincidencia parcial
+// (nombre o usuario) y Firestore no puede resolverla con un índice: hoy se trae
+// el listado y se filtra en memoria. El flujo de regalar una Gift Card dispara
+// unas tres búsquedas seguidas, así que con esta caché esas tres cuestan una
+// sola lectura del listado en vez de tres.
+const PATIENT_CACHE_TTL_MS = 120_000;
+const PATIENT_INDEX_LIMIT = 400;
+
+interface PatientIndexRow {
+  id: string;
+  username: string;
+  fullName: string;
+  normalizedName: string;
+  normalizedUsername: string;
+}
+
+let patientIndexCache: { loadedAt: number; rows: PatientIndexRow[] } | null = null;
+
 function normalize(value: string): string {
   return String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+
+async function loadPatientIndex(db: Firestore): Promise<PatientIndexRow[]> {
+  if (patientIndexCache && Date.now() - patientIndexCache.loadedAt < PATIENT_CACHE_TTL_MS) {
+    return patientIndexCache.rows;
+  }
+  const snap = await db.collection('users').where('role', '==', 'paciente').limit(PATIENT_INDEX_LIMIT).get();
+  const rows = snap.docs
+    .map((d) => d.data() as Record<string, unknown>)
+    .filter((u) => !u.deletedAt && u.isActive !== false)
+    .map((u) => ({
+      id: String(u.id || ''),
+      username: String(u.username || ''),
+      fullName: String(u.fullName || ''),
+      normalizedName: normalize(String(u.fullName || '')),
+      normalizedUsername: normalize(String(u.username || '')),
+    }));
+  patientIndexCache = { loadedAt: Date.now(), rows };
+  return rows;
 }
 
 export function registerPatientSearchRoutes(
@@ -73,19 +111,11 @@ export function registerPatientSearchRoutes(
     try {
       const { db, auth } = getServices();
       const decoded = await auth.verifyIdToken(authHeader.slice('Bearer '.length).trim());
-      const snap = await db.collection('users').where('role', '==', 'paciente').limit(400).get();
-      const data = snap.docs
-        .map((d) => d.data() as Record<string, unknown>)
-        .filter((u) => !u.deletedAt && u.isActive !== false && String(u.id || '') !== decoded.uid)
-        .filter(
-          (u) => normalize(String(u.fullName || '')).includes(q) || normalize(String(u.username || '')).includes(q)
-        )
+      const data = (await loadPatientIndex(db))
+        .filter((u) => u.id !== decoded.uid)
+        .filter((u) => u.normalizedName.includes(q) || u.normalizedUsername.includes(q))
         .slice(0, 10)
-        .map((u) => ({
-          id: String(u.id || ''),
-          username: String(u.username || ''),
-          fullName: String(u.fullName || ''),
-        }));
+        .map((u) => ({ id: u.id, username: u.username, fullName: u.fullName }));
       res.json({ data });
     } catch (err) {
       res.status(500).json({

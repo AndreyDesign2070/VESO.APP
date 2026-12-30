@@ -68,6 +68,7 @@ import {
 } from './server/driveSync.js';
 import { registerPasswordResetRoutes } from './server/passwordResetAdmin.js';
 import { registerPatientSearchRoutes } from './server/patientSearch.js';
+import { registerTreatmentPhotoRoutes } from './server/treatmentPhotos.js';
 import { registerPlanReminderRoutes } from './server/planReminders.js';
 import type {
   CollaboratorPartner,
@@ -3383,6 +3384,9 @@ registerPasswordResetRoutes(app, applyRateLimit);
 
 // ---------- BÚSQUEDA DE PACIENTES PARA REGALAR GIFT CARDS (Firebase Admin SDK) ----------
 registerPatientSearchRoutes(app, applyRateLimit);
+
+// ---------- FOTOS DE TRATAMIENTO (antes / después) EN CLOUD STORAGE ----------
+registerTreatmentPhotoRoutes(app, applyRateLimit);
 
 // ---------- AVISOS DE PAGO DE PLANES POR PUSH (los dispara una función programada de Netlify) ----------
 registerPlanReminderRoutes(app);
