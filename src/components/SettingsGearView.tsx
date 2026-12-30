@@ -129,6 +129,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
 
   // Modales de edición con lápiz
   const [editingSpec, setEditingSpec] = useState<SpecialtyItem | null>(null);
+  const [specToDelete, setSpecToDelete] = useState<SpecialtyItem | null>(null);
   const [editingSrv, setEditingSrv] = useState<ServiceItem | null>(null);
   const [customHourInput, setCustomHourInput] = useState('');
   const [srvDoctorsText, setSrvDoctorsText] = useState('');
@@ -564,6 +565,21 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       showFeedback('Tarjeta digital eliminada. La especialidad sigue publicada en la app.');
     } catch (err) {
       showFeedback(errorMessage(err, 'No se pudo quitar la tarjeta digital.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSpecialty = async () => {
+    if (!specToDelete) return;
+    setSaving(true);
+    try {
+      await apiRequest(`/api/specialties/${specToDelete.id}`, { method: 'DELETE' });
+      setFeedback(`Especialidad "${specToDelete.name}" eliminada de la base de datos.`);
+      setSpecToDelete(null);
+      refreshCatalog();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo eliminar la especialidad.');
     } finally {
       setSaving(false);
     }
@@ -1411,10 +1427,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await apiRequest(`/api/specialties/${s.id}`, { method: 'DELETE' });
-                      refreshCatalog();
-                    }}
+                    onClick={() => setSpecToDelete(s)}
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e5dce9] bg-white text-[#412a56] hover:bg-[#fdf4f6] cursor-pointer"
                     aria-label={`Eliminar ${s.name}`}
                   >
@@ -1423,6 +1436,45 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {specToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="spec-delete-title"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSpecToDelete(null);
+          }}
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-[#1d1822] shadow-2xl veso-fade-in">
+            <h4 id="spec-delete-title" className="text-base font-bold text-[#412a56]">¿Eliminar esta especialidad?</h4>
+            <p className="text-xs leading-relaxed text-[#1d1822]/80">
+              Vas a borrar <span className="font-bold text-[#412a56]">{specToDelete.name}</span> de la base de datos de VESO Integral.
+              Desaparece del catálogo y de la app para todos. Esta acción no se puede deshacer.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                autoFocus
+                disabled={saving}
+                onClick={() => setSpecToDelete(null)}
+                className="flex-1 min-h-[42px] rounded-xl border border-[#e5dce9] bg-white text-xs font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleDeleteSpecialty}
+                className="flex-1 min-h-[42px] rounded-xl bg-[#b3123a] text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                {saving ? 'Eliminando…' : 'Sí, eliminar'}
+              </button>
+            </div>
           </div>
         </div>
       )}

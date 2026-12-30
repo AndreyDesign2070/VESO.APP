@@ -656,6 +656,29 @@ async function resolvePublicMediaUrl(url: string | null | undefined): Promise<st
   return url;
 }
 
+/**
+ * Puntos que lleva una Gift Card regalada: el minimo de pointsAwarded MAYOR QUE CERO
+ * entre los servicios activos (coleccion `services`), calculado al momento de confirmar
+ * el pago. Los servicios activos con 0 puntos se ignoran, para que un servicio gratuito
+ * no deje el regalo sin puntos. Si ninguno tiene puntos (o no hay servicios), devuelve 0
+ * y no falla.
+ */
+async function computeGiftCardMinPoints(): Promise<number> {
+  try {
+    const snap = await getDocs(query(collection(firestoreDb, 'services'), limit(500)));
+    const docsList = snap.docs as Array<{ data: () => ServiceItem }>;
+    const values = docsList
+      .map((d) => d.data())
+      .filter((s) => Boolean(s) && s.isActive === true && !s.deletedAt)
+      .map((s) => Math.round(Number(s.pointsAwarded || 0)))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (!values.length) return 0;
+    return Math.min(...values);
+  } catch {
+    return 0;
+  }
+}
+
 function mapMediaPurposeToDriveTarget(purpose: string): DriveUploadTarget | null {
   switch (purpose) {
     case 'profile':
@@ -2270,6 +2293,7 @@ export async function handleVesoApiRequest<T>(
     if (status === 'aprobada') {
       const bonusPts = Math.max(0, Math.round(Number(r.bonusPoints || 0)));
       if (r.requestType === 'regalo' && r.targetUserId) {
+        const giftPoints = await computeGiftCardMinPoints();
         await handleVesoApiRequest('/api/gift-cards', {
           method: 'POST',
           body: JSON.stringify({
@@ -2277,7 +2301,7 @@ export async function handleVesoApiRequest<T>(
             ownerName: r.targetName || 'Paciente VESO',
             cardType: 'regalo_temporal',
             balanceUsd: r.amountUsd,
-            points: 0,
+            points: giftPoints,
             note: `Regalo de ${r.fullName} (3 días)`,
           }),
         });
