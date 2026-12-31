@@ -291,6 +291,52 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
     );
   };
 
+  // Canje del beneficio: abona a la tarjeta los puntos configurados del colaborador.
+  // El identificador del canje se genera una vez por tarjeta escaneada: si se toca dos
+  // veces o se reintenta, el servidor reconoce el mismo canje y no acredita de nuevo.
+  const canjeRef = useRef<{ code: string; id: string } | null>(null);
+  const canjeIdFor = (code: string) => {
+    if (canjeRef.current?.code === code) return canjeRef.current.id;
+    const id =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    canjeRef.current = { code, id };
+    return id;
+  };
+
+  const handleRedeemBenefit = async () => {
+    if (!lookup || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ awardedPoints: number; partnerName: string; alreadyApplied: boolean }>(
+        '/api/qr/redeem',
+        {
+          method: 'POST',
+          retries: 0,
+          body: JSON.stringify({
+            code: lookup.giftCard.code,
+            canjeId: canjeIdFor(lookup.giftCard.code),
+            note: note.trim(),
+          }),
+        }
+      );
+      playVesoNotificationSound();
+      setFeedback({
+        kind: 'ok',
+        text: res.alreadyApplied
+          ? 'Este canje ya estaba registrado. No se abonaron puntos otra vez.'
+          : `Canje registrado en ${res.partnerName}: +${res.awardedPoints} puntos a la tarjeta.`,
+      });
+      await performLookup(lookup.giftCard.code);
+    } catch (err) {
+      setFeedback({ kind: 'err', text: err instanceof Error ? err.message : 'No se pudo registrar el canje.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleScanFromImage = async (file?: File) => {
     if (!file) return;
     setFeedback(null);
@@ -648,6 +694,23 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                       placeholder="Ej: Consumo en clínica / Recarga / Beneficio"
                       className="mt-1 w-full min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
                     />
+                  </div>
+
+                  {/* Canje del beneficio del aliado */}
+                  <div className="rounded-2xl border border-[#e5dce9] bg-white p-3.5">
+                    <p className="text-xs font-bold text-[#412a56]">Canjear beneficio</p>
+                    <p className="mt-1 text-[11px] text-[#1d1822]/65">
+                      Abona a esta tarjeta los puntos configurados de tu aliado. Se registra una sola vez por canje.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRedeemBenefit()}
+                      className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#e290a5] px-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {busy ? 'Registrando...' : 'Canjear y abonar puntos'}
+                    </button>
                   </div>
 
                   {/* Control de Valor $ y Puntos */}
