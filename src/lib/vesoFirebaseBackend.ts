@@ -22,6 +22,7 @@ import {
 import { diagAddReads } from './diag';
 import {
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   createUserWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -952,9 +953,39 @@ export async function handleVesoApiRequest<T>(
   }
 
   if (pathname === '/api/auth/collaborator-login' && method === 'POST') {
-    throw new Error(
-      'Para usar el escáner QR en Firebase, inicia sesión con tu cuenta autorizada de colaborador o staff.'
-    );
+    // El colaborador entra solo con la clave que VESO le da: sin usuario, sin cuenta y sin
+    // registro. La clave se compara en el servidor porque el navegador no puede leer la
+    // colección privada donde está guardada; el servidor devuelve una sesión de Firebase.
+    // BORRADOR 31 dic 2026: sin probar. Requiere VITE_VESO_API_BASE apuntando al backend.
+    const response = await fetch('/api/auth/collaborator-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collaboratorId: (body as { collaboratorId?: string }).collaboratorId || '',
+        password: (body as { password?: string }).password || '',
+      }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as {
+      token?: string | null;
+      email?: string;
+      password?: string;
+      user?: PublicUser;
+      error?: string;
+    };
+    if (!response.ok) {
+      throw new Error(payload.error || 'Clave de colaborador no válida.');
+    }
+    if (payload.token) {
+      await signInWithCustomToken(firebaseAuth, payload.token);
+    } else if (payload.email && payload.password) {
+      // Plan B del servidor: la clave se validó allá y devuelve una entrada de un solo uso.
+      await signInWithEmailAndPassword(firebaseAuth, payload.email, payload.password);
+    } else {
+      throw new Error('No se pudo abrir la sesión del colaborador.');
+    }
+    const user = payload.user || null;
+    if (user) cachedUserProfile = user;
+    return { token: payload.token || '', user } as T;
   }
 
   if (pathname === '/api/auth/avatar' && method === 'PATCH') {
@@ -2189,13 +2220,19 @@ export async function handleVesoApiRequest<T>(
     const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Tarjeta no encontrada.');
     const card = snap.data() as GiftCardRecord & { updatedAt: string };
+    // Candado del canje: si este movimiento ya se aplicó (misma clave), no se vuelve a sumar.
+    // Evita que un doble toque o un reintento acrediten los puntos dos veces.
+    const idempotencyKey = String((body as { idempotencyKey?: string }).idempotencyKey || '').trim();
+    if (idempotencyKey && (card.transactions || []).some((t) => t.id === idempotencyKey)) {
+      return { card, alreadyApplied: true } as T;
+    }
     const balanceDelta = Number(body.balanceDelta || 0);
     const pointsDelta = Math.round(Number(body.pointsDelta || 0));
     const nextBalance = Math.max(0, Number((Number(card.balanceUsd || 0) + balanceDelta).toFixed(2)));
     const nextPoints = Math.max(0, Math.round(Number(card.points || 0) + pointsDelta));
     const nextStatus = (body.status || card.status) as GiftCardRecord['status'];
     const tx: GiftCardTransaction & { byUserId: string } = {
-      id: makeId('tx'),
+      id: idempotencyKey || makeId('tx'),
       type:
         body.status && body.status !== card.status
           ? 'estado'
@@ -2599,6 +2636,43 @@ export async function handleVesoApiRequest<T>(
           }
         : null,
       expiredMessage: expired ? 'Esta Gift Card temporal ya venció.' : null,
+    } as T;
+  }
+
+  // Canje del beneficio en el escáner del colaborador: abona a la tarjeta los puntos
+  // configurados del colaborador, una sola vez por canje.
+  if (pathname === '/api/qr/redeem' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión con tu clave de colaborador.');
+    const collaboratorId = String((me as { collaboratorId?: string }).collaboratorId || '').trim();
+    if (!collaboratorId) throw new Error('Esta cuenta no está vinculada a un colaborador aliado.');
+    const code = String(body.code || '').trim().toUpperCase();
+    const canjeId = String(body.canjeId || '').trim();
+    if (!code || !canjeId) throw new Error('Falta el código de la tarjeta o el identificador del canje.');
+    const partnerSnap = await getDoc(doc(firestoreDb, 'collaborators', collaboratorId));
+    if (!partnerSnap.exists()) throw new Error('No encontramos el colaborador.');
+    const partner = partnerSnap.data() as { name?: string; defaultPoints?: number };
+    const awardPoints = Math.max(0, Math.round(Number(partner.defaultPoints || 0)));
+    const cardQuery = query(collection(firestoreDb, 'giftCards'), where('code', '==', code), limit(1));
+    const cardSnap = await getDocs(cardQuery);
+    if (cardSnap.empty) throw new Error('No encontramos ninguna Gift Card con ese código.');
+    const cardId = cardSnap.docs[0].id;
+    const idempotencyKey = `canje_${collaboratorId}_${canjeId}`;
+    const applied = await handleVesoApiRequest<{ alreadyApplied?: boolean }>(
+      `/api/gift-cards/${cardId}/mutate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          pointsDelta: awardPoints,
+          note: `Canje en ${partner.name || 'colaborador'}`,
+          idempotencyKey,
+        }),
+      }
+    );
+    return {
+      awardedPoints: awardPoints,
+      partnerName: partner.name || 'Colaborador',
+      alreadyApplied: Boolean(applied?.alreadyApplied),
     } as T;
   }
 
