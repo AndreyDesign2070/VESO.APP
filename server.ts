@@ -68,6 +68,7 @@ import {
 } from './server/driveSync.js';
 import { registerPasswordResetRoutes } from './server/passwordResetAdmin.js';
 import { registerPatientSearchRoutes } from './server/patientSearch.js';
+import { registerCollaboratorLogin } from './server/collaboratorLogin.js';
 import { registerTreatmentPhotoRoutes } from './server/treatmentPhotos.js';
 import { registerPlanReminderRoutes } from './server/planReminders.js';
 import type {
@@ -498,6 +499,11 @@ app.post('/api/auth/login', (req, res) => {
   setSessionCookie(res, rawToken);
   res.json({ token: rawToken, user: toPublicUser(user), expiresAt });
 });
+
+// Login del colaborador con solo su clave (sin usuario ni cuenta). Se registra antes del
+// manejador histórico de abajo, que trabajaba con la sesión interna del servidor: aquí la
+// sesión que se entrega es de Firebase, que es la que entienden las reglas de Firestore.
+registerCollaboratorLogin(app);
 
 // Login rápido EXCLUSIVO para colaboradores aliados en pantalla /escaner (clave de beneficio del colaborador; sin gerente/admin/empleado)
 const collaboratorLoginSchema = z.object({
