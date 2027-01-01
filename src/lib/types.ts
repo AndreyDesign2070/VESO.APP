@@ -113,6 +113,8 @@ export interface SiteConfig {
   driveTrackingSheetId?: string | null;
   driveOwnerEmail?: string;
   driveScriptUrl?: string;
+  /** Catalogo editable de condiciones de la piel (registro y ficha del paciente). */
+  skinConditions?: string[];
   driveLastSyncAt?: string | null;
   driveLastSyncError?: string | null;
   driveFolderUrls?: Record<string, string>;
