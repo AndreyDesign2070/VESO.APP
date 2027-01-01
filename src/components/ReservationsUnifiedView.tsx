@@ -109,6 +109,12 @@ function buildWhatsappUrl(phoneRaw: string | undefined, text: string): string {
   return target ? `https://wa.me/${target}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
+// Punto 19: la tarjeta que el paciente pide para si mismo se llama VESO Wallet;
+// la que se regala de paciente a paciente sigue siendo Gift Card.
+function cardLabel(card?: { cardType?: string } | null): string {
+  return card?.cardType === 'regalo_temporal' ? 'Gift Card' : 'VESO Wallet';
+}
+
 function isGiftCardUsable(gc: GiftCardRecord): boolean {
   if (gc.status !== 'activa' || gc.deletedAt) return false;
   if (gc.expiresAt && new Date(gc.expiresAt).getTime() < Date.now()) return false;
@@ -398,6 +404,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [myActiveGiftCards, patSelectedCardId]
   );
   const patCanShowGiftCard = user.isVip || myActiveGiftCards.length > 0;
+  const patCardLabel = cardLabel(patActiveCard);
   const patCardBalance = patActiveCard ? Number(patActiveCard.balanceUsd || 0) : 0;
   const patCardPoints = patActiveCard ? Number(patActiveCard.points || 0) : Number(user.points || 0);
   const patGiftCardApplied =
@@ -587,7 +594,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       return;
     }
     if (amountUsd > linkedDetailCard.balanceUsd) {
-      setFeedback({ ok: false, text: 'El monto supera el saldo disponible de la Gift Card.' });
+      setFeedback({ ok: false, text: 'El monto supera el saldo disponible de tu tarjeta.' });
       return;
     }
     setModalBusy(true);
@@ -615,7 +622,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         text: `Descuento aplicado: $${amountUsd.toFixed(2)}${pointsUsed > 0 ? ` y ${pointsUsed} pts` : ''}.`,
       });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo descontar la Gift Card.' });
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo descontar el saldo de la tarjeta.' });
     } finally {
       setModalBusy(false);
     }
@@ -1191,7 +1198,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
         </section>
 
-        {/* 3. Gift Card VIP y Confirmación */}
+        {/* 3. VESO Wallet y confirmación */}
         <section className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#412a56]">3. Resumen y confirmación</h3>
@@ -1205,7 +1212,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <CreditCard className="h-5 w-5 shrink-0 text-[#e290a5]" />
-                  <span className="text-sm font-bold text-[#412a56]">¿Deseas usar tu Gift Card?</span>
+                  <span className="text-sm font-bold text-[#412a56]">¿Deseas usar tu {patCardLabel}?</span>
                 </div>
                 <button
                   type="button"
@@ -1216,7 +1223,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       : 'bg-[#ffb5c0] text-[#412a56]'
                   }`}
                 >
-                  {patUseGiftCard ? 'Usando Gift Card ✓' : 'Usar Gift Card'}
+                  {patUseGiftCard ? `Usando ${patCardLabel} ✓` : `Usar ${patCardLabel}`}
                 </button>
               </div>
 
@@ -1224,7 +1231,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 <div className="space-y-2 border-t border-[#e5dce9] pt-3">
                   {myActiveGiftCards.length === 0 ? (
                     <p className="text-xs font-semibold text-[#412a56]/75">
-                      No tienes una Gift Card activa con saldo en este momento.
+                      No tienes saldo disponible en tu tarjeta VESO en este momento.
                     </p>
                   ) : (
                     <>
@@ -1266,7 +1273,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         </div>
                       ) : patTotalUsd > 0 ? (
                         <p className="text-xs font-semibold text-[#412a56]">
-                          Tu Gift Card cubre el 100% de esta reservación (${patTotalUsd.toFixed(2)}). Quedará pendiente hasta confirmación.
+                          Tu saldo cubre el 100% de esta reservación (${patTotalUsd.toFixed(2)}). Quedará pendiente hasta confirmación.
                         </p>
                       ) : null}
                     </>
@@ -1291,7 +1298,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             </div>
             {patUseGiftCard && patGiftCardApplied > 0 && (
               <div className="flex justify-between text-[#412a56]">
-                <span>A cubrir con Gift Card</span>
+                <span>A cubrir con tu saldo</span>
                 <span className="font-semibold tabular-nums">-${patGiftCardApplied.toFixed(2)}</span>
               </div>
             )}
@@ -1342,7 +1349,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     </p>
                     {b.giftCardCode && (
                       <p className="text-xs font-semibold text-[#412a56] tabular-nums">
-                        Gift Card: {b.giftCardCode} (-${Number(b.giftCardDiscountUsd || 0).toFixed(2)})
+                        Tarjeta: {b.giftCardCode} (-${Number(b.giftCardDiscountUsd || 0).toFixed(2)})
                         {extra > 0 ? ` · Extra $${extra.toFixed(2)}` : ''}
                       </p>
                     )}
@@ -1397,7 +1404,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                   )}
                   <h3 className="text-lg font-bold text-[#412a56]">
                     {patResultModal.insufficient
-                      ? 'Saldo insuficiente en Gift Card'
+                      ? 'Saldo insuficiente en tu tarjeta'
                       : 'Reservación pendiente registrada'}
                   </h3>
                 </div>
@@ -1423,7 +1430,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 {patResultModal.insufficient && (
                   <>
                     <div className="flex justify-between text-xs tabular-nums">
-                      <span>Saldo en Gift Card:</span>
+                      <span>Saldo en tu tarjeta:</span>
                       <span className="font-bold">${patResultModal.cardBalanceUsd.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-xs tabular-nums">
@@ -1448,7 +1455,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 whatsapp={config.contactWhatsapp}
                 waText={`Hola VESO Integral, acabo de reservar ${patResultModal.servicesSummary} para el ${patResultModal.date} a las ${patResultModal.hour}.${
                   patResultModal.insufficient
-                    ? ` Mi Gift Card no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar. Adjunto mi comprobante de pago.`
+                    ? ` Mi saldo VESO no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar. Adjunto mi comprobante de pago.`
                     : ' Adjunto mi comprobante de pago para que confirmen mi cita.'
                 }`}
               />
@@ -1781,7 +1788,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             </div>
           </div>
 
-          {/* Búsqueda de Gift Card (bloqueada hasta seleccionar >= 1 servicio) */}
+          {/* Búsqueda de tarjeta VESO (bloqueada hasta seleccionar >= 1 servicio) */}
           <div
             className={`rounded-3xl border p-4 sm:p-5 space-y-3 transition-opacity ${
               wkGcUnlocked
@@ -1796,12 +1803,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 <Lock className="h-5 w-5 shrink-0 text-[#412a56]/60" />
               )}
               <h3 className="text-base font-bold text-[#412a56]">
-                2. Buscar Gift Card (cédula o usuario)
+                2. Buscar tarjeta VESO (cédula o usuario)
               </h3>
             </div>
             {!wkGcUnlocked && (
               <p className="text-xs font-semibold text-[#412a56]/75">
-                Selecciona al menos 1 servicio para activar la búsqueda de Gift Card.
+                Selecciona al menos 1 servicio para activar la búsqueda de la tarjeta VESO.
               </p>
             )}
 
@@ -1851,7 +1858,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             : 'bg-[#ffb5c0] text-[#412a56]'
                         }`}
                       >
-                        {wkUseCard ? 'Aplicando Gift Card ✓' : 'Usar Gift Card'}
+                        {wkUseCard ? 'Aplicando tarjeta ✓' : 'Usar tarjeta'}
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1902,11 +1909,11 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                   </>
                 ) : wkFoundUser ? (
                   <p className="text-xs font-semibold text-[#412a56]">
-                    Cliente encontrado: <strong>{wkFoundUser.fullName}</strong> (@{wkFoundUser.username}), pero no tiene una Gift Card activa.
+                    Cliente encontrado: <strong>{wkFoundUser.fullName}</strong> (@{wkFoundUser.username}), pero no tiene una tarjeta VESO activa.
                   </p>
                 ) : (
                   <p className="text-xs font-semibold text-[#412a56]/75">
-                    No se encontró Gift Card con esa cédula o usuario.
+                    No se encontró tarjeta VESO con esa cédula o usuario.
                   </p>
                 )}
               </div>
@@ -1940,7 +1947,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               className="min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm"
             />
             <p className="rounded-xl bg-[#f6f3f8] px-3 py-2 text-xs font-semibold text-[#412a56]">
-              Al confirmar el servicio se acreditarán automáticamente los puntos al paciente y a su Gift Card.
+              Al confirmar el servicio se acreditarán automáticamente los puntos al paciente y a su tarjeta VESO.
             </p>
             <div className="rounded-2xl bg-[#fff0f3] p-3.5 text-sm space-y-1">
               <div className="flex justify-between">
@@ -1949,7 +1956,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
               {wkDeductUsdNum > 0 && (
                 <div className="flex justify-between text-[#412a56]">
-                  <span>Descuento Gift Card</span>
+                  <span>Descuento tarjeta VESO</span>
                   <span className="font-semibold tabular-nums">-${wkDeductUsdNum.toFixed(2)}</span>
                 </div>
               )}
@@ -2180,14 +2187,14 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             </div>
           </div>
 
-          {/* 4. Gift Card opcional y confirmación */}
+          {/* 4. Tarjeta VESO opcional y confirmación */}
           <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-3">
             {agPatientCard && (
               <div className="rounded-2xl border border-[#e290a5] bg-white p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#412a56]">
-                      Gift Card: {agPatientCard.code}
+                      Tarjeta: {agPatientCard.code}
                     </p>
                     <p className="text-[11px] text-[#412a56]/75 tabular-nums">
                       Saldo ${Number(agPatientCard.balanceUsd || 0).toFixed(2)} · {agPatientCard.points} pts
@@ -2207,7 +2214,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         : 'bg-[#ffb5c0] text-[#412a56]'
                     }`}
                   >
-                    {agUseCard ? 'Aplicada ✓' : 'Usar Gift Card'}
+                    {agUseCard ? 'Aplicada ✓' : 'Usar tarjeta'}
                   </button>
                 </div>
                 {agUseCard && (
@@ -2227,7 +2234,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         checked={agDeductNow}
                         onChange={(e) => setAgDeductNow(e.target.checked)}
                       />
-                      Descontar el saldo de la Gift Card ahora mismo
+                      Descontar el saldo de la tarjeta ahora mismo
                     </label>
                   </div>
                 )}
@@ -2266,7 +2273,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
               {agDiscountUsd > 0 && (
                 <div className="flex justify-between text-[#412a56]">
-                  <span>Gift Card</span>
+                  <span>Tarjeta VESO</span>
                   <span className="font-semibold tabular-nums">-${agDiscountUsd.toFixed(2)}</span>
                 </div>
               )}
@@ -2352,7 +2359,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 {Number(detailBooking.giftCardDiscountUsd || 0) > 0 && (
                   <div className="flex justify-between text-[#412a56]">
                     <span>
-                      Gift Card {detailBooking.giftCardCode || ''}
+                      Tarjeta {detailBooking.giftCardCode || ''}
                       {detailBooking.giftCardDeducted ? ' (descontada)' : ' (por descontar)'}
                     </span>
                     <span>-${Number(detailBooking.giftCardDiscountUsd || 0).toFixed(2)}</span>
@@ -2377,13 +2384,13 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
             )}
 
-            {/* Administración de Gift Card vinculada */}
+            {/* Administración de la tarjeta vinculada */}
             {linkedDetailCard && detailBooking.status !== 'cancelada' && (
               <div className="rounded-2xl border border-[#e290a5] bg-white p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#412a56]">
                     <Sparkles className="h-4 w-4 text-[#e290a5]" />
-                    <span>Gift Card {linkedDetailCard.code}</span>
+                    <span>Tarjeta {linkedDetailCard.code}</span>
                   </div>
                   <span className="text-xs font-bold text-[#412a56] tabular-nums">
                     ${Number(linkedDetailCard.balanceUsd || 0).toFixed(2)} · {linkedDetailCard.points} pts
@@ -2416,7 +2423,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                   onClick={handleApplyGiftCardInModal}
                   className="w-full min-h-[38px] rounded-xl bg-[#ffb5c0] text-xs font-bold text-[#412a56] disabled:opacity-60 cursor-pointer"
                 >
-                  Descontar de Gift Card
+                  Descontar de la tarjeta
                 </button>
               </div>
             )}
