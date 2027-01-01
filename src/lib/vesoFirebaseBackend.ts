@@ -2756,6 +2756,85 @@ export async function handleVesoApiRequest<T>(
     return { slots } as T;
   }
 
+  // Horas bloqueadas por Admin/Gerente (reunión, viaje u otra ausencia).
+  // Viven en bookingSlots para que una reserva nunca pueda ocuparlas.
+  if (pathname === '/api/bookings/blocked' && (method === 'GET' || method === 'POST')) {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) {
+      throw new Error('Solo Admin y Gerente pueden bloquear horas de servicio.');
+    }
+    const colRef = collection(firestoreDb, 'bookingSlots');
+
+    if (method === 'GET') {
+      const date = String(parsed.searchParams.get('date') || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Indica una fecha válida (AAAA-MM-DD).');
+      const snap = await getDocs(query(colRef, where('date', '==', date), limit(60)));
+      const blocked = snap.docs
+        .map((d) => d.data() as OccupiedSlot)
+        .filter((s) => s.active === true && s.blocked === true)
+        .map((s) => ({ id: s.id, time: s.time, note: s.note || '', by: s.blockedByName || '' }))
+        .sort((a, b) => a.time.localeCompare(b.time));
+      return { date, blocked } as T;
+    }
+
+    const date = String(body.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Indica una fecha válida (AAAA-MM-DD).');
+    const action = body.action === 'unblock' ? 'unblock' : 'block';
+    const times = Array.from(
+      new Set<string>(
+        (Array.isArray(body.times) ? body.times : [])
+          .map((t: unknown) => String(t || '').trim())
+          .filter((t: string) => /^\d{1,2}:\d{2}$/.test(t))
+      )
+    );
+    if (times.length === 0) throw new Error('Elige al menos una hora.');
+    const note = String(body.note || '').slice(0, 160);
+    const now = nowIso();
+    const done: string[] = [];
+    const skipped: Array<{ time: string; reason: string }> = [];
+
+    for (const time of times) {
+      const slotId = makeSlotId(date, time);
+      if (!slotId) {
+        skipped.push({ time, reason: 'Hora inválida' });
+        continue;
+      }
+      const slotRef = doc(firestoreDb, 'bookingSlots', slotId);
+      const slotSnap = await getDoc(slotRef).catch(() => null);
+      const existing = slotSnap && slotSnap.exists() ? (slotSnap.data() as OccupiedSlot) : null;
+
+      if (action === 'block') {
+        if (existing && existing.active && !existing.blocked) {
+          skipped.push({ time, reason: 'Ya hay una reserva a esa hora' });
+          continue;
+        }
+        const slotDoc: OccupiedSlot = {
+          id: slotId,
+          date,
+          time,
+          active: true,
+          blocked: true,
+          note: note || null,
+          blockedByName: me.fullName,
+          status: 'pendiente',
+          bookingId: '',
+          updatedAt: now,
+        };
+        await setDoc(slotRef, stripUndefined(slotDoc as unknown as Record<string, unknown>));
+        done.push(time);
+      } else {
+        if (!existing || !existing.blocked) {
+          skipped.push({ time, reason: 'Esa hora no estaba bloqueada' });
+          continue;
+        }
+        await deleteDoc(slotRef);
+        done.push(time);
+      }
+    }
+
+    return { date, action, done, skipped } as T;
+  }
+
   if (pathname === '/api/bookings' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
@@ -2792,6 +2871,11 @@ export async function handleVesoApiRequest<T>(
       const slotSnap = await getDoc(doc(firestoreDb, 'bookingSlots', slotId));
       if (slotSnap.exists()) {
         const existingSlot = slotSnap.data() as OccupiedSlot;
+        if (existingSlot.active && existingSlot.blocked) {
+          throw new Error(
+            `La clínica no atiende a las ${scheduledTime} del ${scheduledDate}${existingSlot.note ? ` (${existingSlot.note})` : ''}. Elige otra hora disponible.`
+          );
+        }
         if (existingSlot.active) {
           throw new Error(`El horario ${scheduledTime} del ${scheduledDate} ya está ocupado. Elige otra hora disponible.`);
         }
