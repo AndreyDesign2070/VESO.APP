@@ -612,7 +612,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
   const handleSendTempGift = async () => {
     if (!user) return onRequireLogin();
-    if (!giftTargetId || busy) return;
+    if (busy) return;
+    // Antes, si no habia persona elegida, el boton no hacia nada y no avisaba.
+    if (!giftTargetId) {
+      setFeedback({ ok: false, text: 'Primero busca y elige a la persona que recibe la Gift Card.' });
+      return;
+    }
     const amount = Number(giftBalance) || 0;
     if (!isManager && amount <= 0) {
       setFeedback({ ok: false, text: 'Ingresa el valor en USD previamente cancelado para regalar la Gift Card.' });
