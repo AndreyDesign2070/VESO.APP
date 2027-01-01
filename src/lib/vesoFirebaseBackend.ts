@@ -44,6 +44,7 @@ import {
   DEFAULT_SERVICES,
   DEFAULT_REGISTRATION_FIELDS,
   DEFAULT_NOTIFICATION_PRESETS,
+  migrateVipTiers,
 } from './vesoDefaults';
 import {
   addOneMonthISO,
@@ -223,6 +224,7 @@ const SITE_ONLY_KEYS = new Set([
   'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
   'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
   'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
+  'skinConditions',
 ]);
 
 function pickSiteConfigOnly(raw: Record<string, unknown>): Record<string, unknown> {
@@ -766,6 +768,7 @@ export async function handleVesoApiRequest<T>(
         ...siteData,
         ...(driveCfg || {}),
       };
+      mergedConfig.vipTiers = migrateVipTiers(mergedConfig.vipTiers);
 
       const specialties = specSnap.empty
         ? DEFAULT_SPECIALTIES
@@ -1087,6 +1090,7 @@ export async function handleVesoApiRequest<T>(
         ...defaults,
         ...siteData,
         ...(driveCfg || {}),
+        vipTiers: migrateVipTiers({ ...defaults, ...siteData }.vipTiers),
       },
     } as T;
   }
@@ -2351,6 +2355,16 @@ export async function handleVesoApiRequest<T>(
     return { request: reqDoc } as T;
   }
 
+  // Borrar una solicitud (solo Admin): sirve para limpiar solicitudes de prueba o duplicadas.
+  if (pathname.startsWith('/api/gift-card-requests/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Solo Admin puede eliminar solicitudes.');
+    const reqId = pathname.split('/')[3];
+    if (!reqId) throw new Error('Solicitud no válida.');
+    await deleteDoc(doc(firestoreDb, 'giftCardRequests', reqId));
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/gift-card-requests/') && pathname.endsWith('/resolve') && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
@@ -2425,7 +2439,7 @@ export async function handleVesoApiRequest<T>(
     return { ok: true } as T;
   }
 
-  // ---------- 8b. PLANES Y MEMBRESÍAS (AURA / DERMALUX / ELIXIR) ----------
+  // ---------- 8b. PLANES Y MEMBRESÍAS (ESSENTIAL / GOLD / BLACK) ----------
   if (pathname === '/api/plan-registry' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
@@ -2657,6 +2671,16 @@ export async function handleVesoApiRequest<T>(
     const cardSnap = await getDocs(cardQuery);
     if (cardSnap.empty) throw new Error('No encontramos ninguna Gift Card con ese código.');
     const cardId = cardSnap.docs[0].id;
+    const cardOwner = cardSnap.docs[0].data() as { ownerUserId?: string; ownerName?: string };
+    // Punto 7 del Word: a un paciente inactivo se le bloquea la suma automatica de puntos
+    // por canje. El ajuste manual del escaner sigue disponible para el caso raro en el local.
+    if (cardOwner.ownerUserId) {
+      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId));
+      const owner = ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
+      if (owner && owner.isActive === false) {
+        throw new Error('El paciente está inactivo: no se pueden sumar puntos por canje.');
+      }
+    }
     const idempotencyKey = `canje_${collaboratorId}_${canjeId}`;
     const applied = await handleVesoApiRequest<{ alreadyApplied?: boolean }>(
       `/api/gift-cards/${cardId}/mutate`,
@@ -2669,6 +2693,29 @@ export async function handleVesoApiRequest<T>(
         }),
       }
     );
+    // Punto 7 del Word: el canje deja una linea corta en el Seguimiento del paciente.
+    if (!applied?.alreadyApplied && cardOwner.ownerUserId && awardPoints > 0) {
+      const logId = makeId('trt');
+      const nowLog = new Date();
+      await setDoc(doc(firestoreDb, 'treatmentLogs', logId), {
+        id: logId,
+        kind: 'puntos',
+        patientUserId: cardOwner.ownerUserId,
+        patientName: cardOwner.ownerName || '',
+        conditionName: 'Puntos VESO',
+        score: 1,
+        title: `Sumaste ${awardPoints} puntos en ${partner.name || 'el aliado'}`,
+        notes: '',
+        photoMediaId: null,
+        photoUrl: null,
+        recordedAt: nowLog.toISOString(),
+        recordedDate: nowLog.toLocaleDateString('es-EC'),
+        recordedTime: nowLog.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        recordedByUserId: me.id,
+        recordedByName: me.fullName,
+        deletedAt: null,
+      });
+    }
     return {
       awardedPoints: awardPoints,
       partnerName: partner.name || 'Colaborador',
@@ -2723,6 +2770,93 @@ export async function handleVesoApiRequest<T>(
     return { slots } as T;
   }
 
+  // Horas bloqueadas por Admin/Gerente (reunión, viaje u otra ausencia).
+  // Viven en bookingSlots para que una reserva nunca pueda ocuparlas.
+  // Las reglas de Firestore solo aceptan las llaves id/date/time/active/status/bookingId/updatedAt,
+  // asi que el bloqueo se marca con el prefijo BLOCK_PREFIX dentro de bookingId.
+  if (pathname === '/api/bookings/blocked' && (method === 'GET' || method === 'POST')) {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) {
+      throw new Error('Solo Admin y Gerente pueden bloquear horas de servicio.');
+    }
+    const colRef = collection(firestoreDb, 'bookingSlots');
+    const BLOCK_PREFIX = 'bloqueo:';
+
+    if (method === 'GET') {
+      const date = String(parsed.searchParams.get('date') || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Indica una fecha válida (AAAA-MM-DD).');
+      const snap = await getDocs(query(colRef, where('date', '==', date), limit(60)));
+      const blocked = snap.docs
+        .map((d) => d.data() as OccupiedSlot)
+        .filter((s) => s.active === true && String(s.bookingId || '').startsWith(BLOCK_PREFIX))
+        .map((s) => ({
+          id: s.id,
+          time: s.time,
+          note: String(s.bookingId || '').slice(BLOCK_PREFIX.length),
+        }))
+        .sort((a, b) => a.time.localeCompare(b.time));
+      return { date, blocked } as T;
+    }
+
+    const date = String(body.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Indica una fecha válida (AAAA-MM-DD).');
+    const action = body.action === 'unblock' ? 'unblock' : 'block';
+    const times = Array.from(
+      new Set<string>(
+        (Array.isArray(body.times) ? body.times : [])
+          .map((t: unknown) => String(t || '').trim())
+          .filter((t: string) => /^\d{1,2}:\d{2}$/.test(t))
+      )
+    );
+    if (times.length === 0) throw new Error('Elige al menos una hora.');
+    const note = String(body.note || '').trim().slice(0, 100);
+    const now = nowIso();
+    const done: string[] = [];
+    const skipped: Array<{ time: string; reason: string }> = [];
+
+    for (const time of times) {
+      const slotId = makeSlotId(date, time);
+      if (!slotId) {
+        skipped.push({ time, reason: 'Hora inválida' });
+        continue;
+      }
+      const slotRef = doc(firestoreDb, 'bookingSlots', slotId);
+      const slotSnap = await getDoc(slotRef).catch(() => null);
+      const existing = slotSnap && slotSnap.exists() ? (slotSnap.data() as OccupiedSlot) : null;
+      const alreadyBlocked = Boolean(
+        existing && existing.active && String(existing.bookingId || '').startsWith(BLOCK_PREFIX)
+      );
+
+      if (action === 'block') {
+        if (existing && existing.active && !alreadyBlocked) {
+          skipped.push({ time, reason: 'Ya hay una reserva a esa hora' });
+          continue;
+        }
+        // Solo las llaves que permiten las reglas vigentes.
+        await setDoc(slotRef, {
+          id: slotId,
+          date,
+          time,
+          active: true,
+          status: 'pendiente',
+          bookingId: `${BLOCK_PREFIX}${note}`.slice(0, 120),
+          updatedAt: now,
+        });
+        done.push(time);
+      } else {
+        if (!alreadyBlocked) {
+          skipped.push({ time, reason: 'Esa hora no estaba bloqueada' });
+          continue;
+        }
+        // Quitar el bloqueo: se desactiva el espacio (Gerente no puede borrar, solo Admin).
+        await updateDoc(slotRef, { active: false, status: 'cancelada', updatedAt: now });
+        done.push(time);
+      }
+    }
+
+    return { date, action, done, skipped } as T;
+  }
+
   if (pathname === '/api/bookings' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
@@ -2759,6 +2893,13 @@ export async function handleVesoApiRequest<T>(
       const slotSnap = await getDoc(doc(firestoreDb, 'bookingSlots', slotId));
       if (slotSnap.exists()) {
         const existingSlot = slotSnap.data() as OccupiedSlot;
+        const blockedMark = String(existingSlot.bookingId || '');
+        if (existingSlot.active && blockedMark.startsWith('bloqueo:')) {
+          const blockedNote = blockedMark.slice('bloqueo:'.length);
+          throw new Error(
+            `La clínica no atiende a las ${scheduledTime} del ${scheduledDate}${blockedNote ? ` (${blockedNote})` : ''}. Elige otra hora disponible.`
+          );
+        }
         if (existingSlot.active) {
           throw new Error(`El horario ${scheduledTime} del ${scheduledDate} ya está ocupado. Elige otra hora disponible.`);
         }
@@ -3142,6 +3283,20 @@ export async function handleVesoApiRequest<T>(
     return { item } as T;
   }
 
+  // Punto 2 del Word: una meta creada tambien se puede editar (Admin y Gerente).
+  if (pathname.startsWith('/api/goals/') && method === 'PUT') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para editar metas.');
+    const id = pathname.split('/')[3];
+    const src = (body || {}) as Record<string, unknown>;
+    const patch: Record<string, unknown> = { updatedAt: nowIso() };
+    for (const key of ['title', 'description', 'assignedUserId', 'assignedName', 'dueDate', 'dueTime', 'dueTimeEnd']) {
+      if (key in src) patch[key] = src[key];
+    }
+    await updateDoc(doc(firestoreDb, 'goals', id), patch);
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
     const id = pathname.split('/')[3];
     await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso() });
@@ -3163,6 +3318,165 @@ export async function handleVesoApiRequest<T>(
   if (pathname.startsWith('/api/staff-agenda')) {
     const r = await handleSimpleCrud('/api/staff-agenda', 'staffAgenda', 'agd');
     if (r) return r;
+  }
+
+  // Punto 8 del Word: registro de logros de pacientes.
+  // Se guarda en treatmentLogs con kind 'logro': las reglas del proyecto en vivo no
+  // permiten colecciones nuevas (patientAchievements daba "Missing or insufficient
+  // permissions") y esas reglas solo se pueden desplegar desde la consola de Firebase.
+  // treatmentLogs ya esta permitida para pacientes y personal.
+  if (pathname === '/api/achievements' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { items: [] } as T;
+    const logCol = collection(firestoreDb, 'treatmentLogs');
+    const q = isOperationalRole(me.role)
+      ? query(logCol, limit(200))
+      : query(logCol, where('patientUserId', '==', me.id), limit(100));
+    const snap = await getDocs(q);
+    const items = snap.docs
+      .map((d) => d.data() as Record<string, unknown>)
+      .filter((r) => r.kind === 'logro' && !r.deletedAt)
+      .map((r) => ({
+        id: String(r.id || ''),
+        patientUserId: String(r.patientUserId || ''),
+        patientName: String(r.patientName || ''),
+        title: String(r.title || ''),
+        note: String(r.notes || ''),
+        date: String(r.recordedDate || ''),
+        at: String(r.recordedAt || ''),
+        createdByName: String(r.recordedByName || ''),
+        source: String(r.source || 'manual'),
+      }))
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return { items } as T;
+  }
+
+  if (pathname === '/api/achievements' && method === 'POST') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión para registrar logros.');
+    if (!isOperationalRole(me.role)) throw new Error('Solo Admin, Gerente y Doctores registran logros.');
+    const src = (body || {}) as Record<string, unknown>;
+    const patientUserId = String(src.patientUserId || '').trim();
+    const title = String(src.title || '').trim().slice(0, 200);
+    if (!patientUserId || !title) throw new Error('Falta el paciente o el nombre del logro.');
+    const id = makeId('ach');
+    const nowAch = new Date();
+    const entry = {
+      id,
+      kind: 'logro',
+      patientUserId,
+      patientName: String(src.patientName || ''),
+      conditionName: 'Logros',
+      // score es obligatorio en las reglas (1-10). No es un avance: se excluye del promedio.
+      score: 10,
+      title,
+      notes: String(src.note || '').slice(0, 2000),
+      photoMediaId: null,
+      photoUrl: null,
+      recordedAt: nowAch.toISOString(),
+      recordedDate: nowAch.toLocaleDateString('es-EC'),
+      recordedTime: nowAch.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+      recordedByUserId: me.id,
+      recordedByName: me.fullName || '',
+      source: src.source === 'auto' ? 'auto' : 'manual',
+      deletedAt: null,
+    };
+    await setDoc(doc(firestoreDb, 'treatmentLogs', id), entry);
+    return { item: entry } as T;
+  }
+
+  if (pathname.startsWith('/api/achievements/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Solo Admin y Gerente eliminan logros.');
+    const id = pathname.slice('/api/achievements/'.length);
+    await updateDoc(doc(firestoreDb, 'treatmentLogs', id), { deletedAt: nowIso() });
+    return { ok: true } as T;
+  }
+
+  // Punto 9 del Word: feedback del paciente (durante / despues). Maximo 5: al sexto
+  // se borra el mas antiguo. Otros roles solo leen. Tambien vive en treatmentLogs
+  // (kind 'feedback') por el mismo motivo que los logros.
+  if (pathname === '/api/patient-feedback') {
+    const me = await getCurrentProfile();
+    if (!me) return { items: [] } as T;
+    const logCol = collection(firestoreDb, 'treatmentLogs');
+    const targetId = String(parsed.searchParams.get('patientUserId') || '').trim();
+    const patientId = targetId && isOperationalRole(me.role) ? targetId : me.id;
+    if (method === 'GET') {
+      const snap = await getDocs(query(logCol, where('patientUserId', '==', patientId), limit(100)));
+      const items = snap.docs
+        .map((d) => d.data() as Record<string, unknown>)
+        .filter((r) => r.kind === 'feedback' && !r.deletedAt)
+        .map((r) => ({
+          id: String(r.id || ''),
+          patientUserId: String(r.patientUserId || ''),
+          patientName: String(r.patientName || ''),
+          moment: r.moment === 'despues' ? 'despues' : 'durante',
+          feeling: String(r.notes || ''),
+          score: Number(r.score || 0),
+          createdAt: String(r.recordedAt || ''),
+          date: String(r.recordedDate || ''),
+        }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { items } as T;
+    }
+    if (method === 'POST') {
+      if (me.role !== 'paciente') throw new Error('Solo el paciente registra cómo se sintió.');
+      const feeling = String(body.feeling || '').trim().slice(0, 400);
+      if (!feeling) throw new Error('Escribe cómo te sentiste.');
+      const id = makeId('fbk');
+      const nowFb = new Date();
+      const rating = Math.min(5, Math.max(1, Number(body.score || 3)));
+      const entry = {
+        id,
+        kind: 'feedback',
+        patientUserId: me.id,
+        patientName: me.fullName,
+        conditionName: 'Cómo se sintió',
+        score: rating,
+        title: 'Cómo se sintió',
+        notes: feeling,
+        photoMediaId: null,
+        photoUrl: null,
+        recordedAt: nowFb.toISOString(),
+        recordedDate: nowFb.toLocaleDateString('es-EC'),
+        recordedTime: nowFb.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        recordedByUserId: me.id,
+        recordedByName: me.fullName || '',
+        moment: body.moment === 'despues' ? 'despues' : 'durante',
+        deletedAt: null,
+      };
+      const prevSnap = await getDocs(query(logCol, where('patientUserId', '==', me.id), limit(100)));
+      const prev = prevSnap.docs
+        .map((d) => d.data() as Record<string, unknown>)
+        .filter((r) => r.kind === 'feedback')
+        .map((r) => ({ id: String(r.id || ''), at: String(r.recordedAt || '') }))
+        .sort((a, b) => a.at.localeCompare(b.at));
+      if (prev.length >= 5) {
+        for (const old of prev.slice(0, prev.length - 4)) {
+          await deleteDoc(doc(firestoreDb, 'treatmentLogs', old.id));
+        }
+      }
+      await setDoc(doc(firestoreDb, 'treatmentLogs', id), entry);
+      return { item: entry } as T;
+    }
+  }
+
+  // Punto 8: logros automaticos basicos por numero de visitas (1, 5, 10 y 25).
+  if (pathname === '/api/achievements-auto' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { visits: 0, milestones: [] } as T;
+    const target = String(parsed.searchParams.get('patientUserId') || '').trim();
+    const patientId = target && isOperationalRole(me.role) ? target : me.id;
+    const snap = await getDocs(
+      query(collection(firestoreDb, 'bookings'), where('patientUserId', '==', patientId), limit(300))
+    );
+    const visits = snap.docs
+      .map((d) => d.data() as { deletedAt?: string | null; status?: string })
+      .filter((b) => !b.deletedAt && !['cancelada', 'cancelado'].includes(String(b.status || '').toLowerCase()))
+      .length;
+    const milestones = [1, 5, 10, 25].filter((m) => visits >= m);
+    return { visits, milestones } as T;
   }
 
   // ---------- 12. TREATMENT LOGS ----------
@@ -3192,6 +3506,10 @@ export async function handleVesoApiRequest<T>(
       deletedAt: string | null;
     } = {
       id,
+      // Punto 22: la etiqueta "mejor / peor" de una foto viaja como kind 'etiqueta_foto'.
+      ...(body.kind === 'etiqueta_foto' || body.kind === 'logro' || body.kind === 'feedback'
+        ? { kind: body.kind as 'etiqueta_foto' | 'logro' | 'feedback' }
+        : {}),
       patientUserId: String(body.patientUserId || me.id),
       patientName: String(body.patientName || me.fullName),
       conditionName: String(body.conditionName || 'Seguimiento'),

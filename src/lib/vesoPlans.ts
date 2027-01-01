@@ -26,6 +26,7 @@ export interface PlanRecord {
   confirmedAt: string | null;
   paymentBank?: string;
   paymentReceipt?: string;
+  paymentOrderName?: string;
   paymentNote?: string;
   deletedAt?: string | null;
 }
@@ -161,6 +162,23 @@ export function planPaymentReminder(
     planPrice: Math.max(0, Number(rec.planPrice) || 0),
     dueDate,
   };
+}
+
+/**
+ * Punto 31: el plan quedo suspendido por falta de pago.
+ * Es el caso en que ya paso la fecha de pago mas los 3 dias de gracia y el personal
+ * todavia no confirmo el pago nuevo.
+ */
+export function planSuspendedByPayment(
+  rec: PlanRecord | null | undefined,
+  todayISO: string = planTodayISO()
+): boolean {
+  if (!rec) return false;
+  if (rec.status === 'anulado') return false;
+  if (!rec.confirmedAt) return false;
+  const due = planDueWithGrace(rec);
+  if (!due) return false;
+  return todayISO > due;
 }
 
 /** dd/mm/yyyy a partir de YYYY-MM-DD. */

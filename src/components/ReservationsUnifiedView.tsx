@@ -11,6 +11,7 @@ import {
   Filter,
   Lock,
   MessageCircle,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -19,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { specialtyIcon } from '../lib/vesoSpecialtyIcons';
+import { PaymentProofNotice } from './PaymentProofNotice';
 import type {
   BookingRecord,
   ComboPackage,
@@ -41,9 +44,15 @@ interface ReservationsUnifiedViewProps {
   allUsers: PublicUser[];
   onRefreshData: () => void;
   slotTick?: number;
+  /** Punto 23: abrir la vista directamente en una pestaña y con un paciente elegido. */
+  initialTab?: StaffTab;
+  initialPatientId?: string;
 }
 
-type StaffTab = 'reservaciones' | 'servicios' | 'agendar';
+type StaffTab = 'reservaciones' | 'servicios' | 'agendar' | 'bloqueos';
+
+// Marca de hora bloqueada por Admin/Gerente dentro de bookingId (ver OccupiedSlot).
+const BLOCK_MARK = 'bloqueo:';
 
 const DEFAULT_HOURS = [
   '08:00',
@@ -105,6 +114,12 @@ function buildWhatsappUrl(phoneRaw: string | undefined, text: string): string {
   return target ? `https://wa.me/${target}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
+// Punto 19: la tarjeta que el paciente pide para si mismo se llama VESO Wallet;
+// la que se regala de paciente a paciente sigue siendo Gift Card.
+function cardLabel(card?: { cardType?: string } | null): string {
+  return card?.cardType === 'regalo_temporal' ? 'Gift Card' : 'VESO Wallet';
+}
+
 function isGiftCardUsable(gc: GiftCardRecord): boolean {
   if (gc.status !== 'activa' || gc.deletedAt) return false;
   if (gc.expiresAt && new Date(gc.expiresAt).getTime() < Date.now()) return false;
@@ -135,15 +150,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   allUsers,
   onRefreshData,
   slotTick,
+  initialTab,
+  initialPatientId,
 }) => {
   const isAdminOrSuper = user.role === 'superadmin' || user.role === 'admin';
   const isOperational = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role);
+  const isManager = ['superadmin', 'admin', 'gerente'].includes(user.role);
 
   const [staffTab, setStaffTab] = useState<StaffTab>('reservaciones');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // ---------- ESTADO COMÚN DE HORARIOS OCUPADOS ----------
   const [occupiedByDate, setOccupiedByDate] = useState<Record<string, Set<string>>>({});
+  // Horas bloqueadas por Admin/Gerente: hora -> motivo
+  const [blockedByDate, setBlockedByDate] = useState<Record<string, Record<string, string>>>({});
 
   const loadOccupiedForDate = useCallback(async (date: string) => {
     if (!date) return;
@@ -153,10 +173,16 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         { useETag: false }
       );
       const set = new Set<string>();
+      const blockedMap: Record<string, string> = {};
       (res.slots || []).forEach((s) => {
-        if (s.active) set.add(normalizeHour(s.time));
+        if (!s.active) return;
+        const hour = normalizeHour(s.time);
+        set.add(hour);
+        const mark = String(s.bookingId || '');
+        if (mark.startsWith(BLOCK_MARK)) blockedMap[hour] = mark.slice(BLOCK_MARK.length);
       });
       setOccupiedByDate((prev) => ({ ...prev, [date]: set }));
+      setBlockedByDate((prev) => ({ ...prev, [date]: blockedMap }));
     } catch {
       // Fallback: conservar lo cargado
     }
@@ -166,6 +192,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const [patSpecFilter, setPatSpecFilter] = useState<string>('todas');
   const [patSelectedIds, setPatSelectedIds] = useState<string[]>([]);
   const [patComboIds, setPatComboIds] = useState<string[]>([]);
+  // Punto 15: banner que recomienda al paciente elegir un paquete.
+  const [hidePkgBanner, setHidePkgBanner] = useState(false);
   const [patDate, setPatDate] = useState<string>(todayIsoDate());
   const [patHour, setPatHour] = useState<string>('');
   const [patUseGiftCard, setPatUseGiftCard] = useState<boolean>(false);
@@ -216,6 +244,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   // ---------- ESTADO STAFF TAB 3: AGENDAR ----------
   const [agPatientQuery, setAgPatientQuery] = useState('');
   const [agSelectedPatient, setAgSelectedPatient] = useState<PublicUser | null>(null);
+
+  // Punto 23: si se entra desde la ficha del paciente, abrir la pestaña y el paciente.
+  useEffect(() => {
+    if (initialTab) setStaffTab(initialTab);
+    if (initialPatientId) {
+      const found = allUsers.find((u) => u.id === initialPatientId) || null;
+      if (found) {
+        setAgGuestMode(false);
+        setAgSelectedPatient(found);
+      }
+    }
+    // Solo al entrar con datos desde la ficha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPatientId, initialTab]);
   const [agGuestMode, setAgGuestMode] = useState(false);
   const [agGuestName, setAgGuestName] = useState('');
   const [agGuestCedula, setAgGuestCedula] = useState('');
@@ -231,13 +273,70 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const [agNote, setAgNote] = useState('');
   const [agBusy, setAgBusy] = useState(false);
 
+  // ---------- ESTADO STAFF TAB 4: BLOQUEO DE HORAS ----------
+  const [blDate, setBlDate] = useState<string>(todayIsoDate());
+  const [blTimes, setBlTimes] = useState<string[]>([]);
+  const [blNote, setBlNote] = useState<string>('');
+  const [blBusy, setBlBusy] = useState(false);
+
+  const blBlocked = blockedByDate[blDate] || {};
+  const blOccupied = occupiedByDate[blDate] || new Set<string>();
+
+  const handleBlockHours = async (action: 'block' | 'unblock', times: string[]) => {
+    if (!isManager) return;
+    if (!blDate || times.length === 0) {
+      setFeedback({ ok: false, text: 'Elige la fecha y al menos una hora.' });
+      return;
+    }
+    setBlBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        done: string[];
+        skipped: Array<{ time: string; reason: string }>;
+      }>('/api/bookings/blocked', {
+        method: 'POST',
+        retries: 0,
+        body: JSON.stringify({ date: blDate, times, action, note: blNote.trim() }),
+      });
+      const doneCount = (res.done || []).length;
+      const skipped = res.skipped || [];
+      setFeedback({
+        ok: skipped.length === 0,
+        text:
+          action === 'block'
+            ? `${doneCount} hora(s) bloqueada(s) el ${blDate}.${
+                skipped.length
+                  ? ` No se pudo: ${skipped.map((s) => `${s.time} (${s.reason})`).join(', ')}.`
+                  : ''
+              }`
+            : `${doneCount} bloqueo(s) quitado(s) el ${blDate}.${
+                skipped.length ? ` Sin cambios: ${skipped.map((s) => s.time).join(', ')}.` : ''
+              }`,
+      });
+      setBlTimes([]);
+      await loadOccupiedForDate(blDate);
+      clearETagCache();
+      onRefreshData();
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'No se pudo guardar el bloqueo.',
+      });
+    } finally {
+      setBlBusy(false);
+    }
+  };
+
   const activeDateForLoad = !isOperational
     ? patDate
     : staffTab === 'servicios'
       ? wkDate
       : staffTab === 'agendar'
         ? agDate
-        : '';
+        : staffTab === 'bloqueos'
+          ? blDate
+          : '';
 
   useEffect(() => {
     if (activeDateForLoad) {
@@ -286,7 +385,25 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [combos, patComboIds]
   );
   const patHours = useMemo(() => buildHourOptions(patSelectedServices), [patSelectedServices]);
+  // Paquete que más ahorra entre los vigentes: es el que se recomienda en el banner.
+  const patBestPackage = useMemo(() => {
+    const today = todayIsoDate();
+    const valid = combos.filter((c) => {
+      if (!c.isActive || c.deletedAt) return false;
+      if (!c.isIndefinite && c.validUntil && c.validUntil < today) return false;
+      return Number(c.promoPrice || 0) > 0;
+    });
+    if (valid.length === 0) return null;
+    return valid
+      .slice()
+      .sort((a, b) => {
+        const saveA = Number(a.originalPrice || 0) - Number(a.promoPrice || 0);
+        const saveB = Number(b.originalPrice || 0) - Number(b.promoPrice || 0);
+        return saveB - saveA;
+      })[0];
+  }, [combos]);
   const patOccupied = occupiedByDate[patDate] || new Set<string>();
+  const patBlocked = blockedByDate[patDate] || {};
   const patTotalUsd = useMemo(
     () =>
       Number(
@@ -308,23 +425,43 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [myActiveGiftCards, patSelectedCardId]
   );
   const patCanShowGiftCard = user.isVip || myActiveGiftCards.length > 0;
+  const patCardLabel = cardLabel(patActiveCard);
   const patCardBalance = patActiveCard ? Number(patActiveCard.balanceUsd || 0) : 0;
   const patCardPoints = patActiveCard ? Number(patActiveCard.points || 0) : Number(user.points || 0);
   const patGiftCardApplied =
     patUseGiftCard && patActiveCard ? Math.min(patCardBalance, patTotalUsd) : 0;
   const patExtraUsd = Math.max(0, Number((patTotalUsd - patGiftCardApplied).toFixed(2)));
   const patCardInsufficient = patUseGiftCard && patActiveCard !== null && patCardBalance < patTotalUsd;
+  // Punto 27: si el saldo (o los puntos) no alcanza, los números van en rojo y se avisa corto.
+  const patShortUsd = patCardInsufficient ? Math.max(0, Number((patTotalUsd - patCardBalance).toFixed(2))) : 0;
 
   const filteredPatientServices = useMemo(
     () => services.filter((s) => patSpecFilter === 'todas' || s.specialtyId === patSpecFilter),
     [services, patSpecFilter]
   );
 
+  // Punto 29: la reserva del paciente sale PENDIENTE y pasa a CONFIRMADA cuando el personal
+  // la confirma. El paciente no tiene tiempo real, así que refrescamos al volver a la pestaña
+  // y cada minuto mientras mira sus reservaciones.
+  useEffect(() => {
+    if (user.role !== 'paciente') return;
+    const tick = () => {
+      clearETagCache('/api/bookings');
+      onRefreshData();
+    };
+    const id = window.setInterval(tick, 60000);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', tick);
+    };
+  }, [user.role, onRefreshData]);
+
   // ---------- HANDLER: CONFIRMAR RESERVACIÓN (PACIENTE) ----------
   const handlePatientConfirm = async () => {
     setFeedback(null);
     if (patSelectedServices.length === 0 && patSelectedCombos.length === 0) {
-      setFeedback({ ok: false, text: 'Selecciona al menos un servicio o combo para reservar.' });
+      setFeedback({ ok: false, text: 'Selecciona al menos un servicio o paquete para reservar.' });
       return;
     }
     if (!patDate) {
@@ -360,7 +497,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           doctor: 'Equipo VESO',
           day: patDate,
           hour: patHour,
-          specialtyName: 'Combos',
+          specialtyName: 'Paquetes',
         })),
       ];
       const servicesSummary = items.map((i) => i.name).join(', ');
@@ -497,7 +634,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       return;
     }
     if (amountUsd > linkedDetailCard.balanceUsd) {
-      setFeedback({ ok: false, text: 'El monto supera el saldo disponible de la Gift Card.' });
+      setFeedback({ ok: false, text: 'El monto supera el saldo disponible de tu tarjeta.' });
       return;
     }
     setModalBusy(true);
@@ -525,7 +662,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         text: `Descuento aplicado: $${amountUsd.toFixed(2)}${pointsUsed > 0 ? ` y ${pointsUsed} pts` : ''}.`,
       });
     } catch (err) {
-      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo descontar la Gift Card.' });
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo descontar el saldo de la tarjeta.' });
     } finally {
       setModalBusy(false);
     }
@@ -565,6 +702,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [wkSelectedServices]
   );
   const wkOccupied = occupiedByDate[wkDate] || new Set<string>();
+  const wkBlocked = blockedByDate[wkDate] || {};
   const wkHourBusy = wkOccupied.has(normalizeHour(wkHour));
   const wkGcUnlocked = wkSelectedServices.length >= 1;
   const wkDeductUsdNum =
@@ -576,6 +714,15 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       ? Math.min(Math.max(0, Math.round(Number(wkApplyPts || 0))), Number(wkFoundCard.points || 0))
       : 0;
   const wkRemainingUsd = Math.max(0, Number((wkTotalUsd - wkDeductUsdNum).toFixed(2)));
+  // Punto 27: lo mismo para los puntos y el saldo cuando el personal descuenta de la tarjeta.
+  const wkUsdShort =
+    wkUseCard && wkFoundCard
+      ? Math.max(0, Number((Number(wkApplyUsd || 0) - Math.min(Number(wkFoundCard.balanceUsd || 0), wkTotalUsd)).toFixed(2)))
+      : 0;
+  const wkPtsShort =
+    wkUseCard && wkFoundCard
+      ? Math.max(0, Math.round(Number(wkApplyPts || 0)) - Number(wkFoundCard.points || 0))
+      : 0;
 
   const handleWalkinSearchGiftCard = () => {
     const q = wkGcQuery.trim().toLowerCase();
@@ -722,6 +869,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   );
   const agHours = useMemo(() => buildHourOptions(agSelectedServices), [agSelectedServices]);
   const agOccupied = occupiedByDate[agDate] || new Set<string>();
+  const agBlocked = blockedByDate[agDate] || {};
   const agTotalUsd = useMemo(
     () => Number(agSelectedServices.reduce((s, x) => s + Number(x.price || 0), 0).toFixed(2)),
     [agSelectedServices]
@@ -866,6 +1014,67 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
         )}
 
+        {/* Punto 15: recomendación de paquete al paciente */}
+        {patBestPackage && !hidePkgBanner && (
+          <section className="rounded-3xl border border-[#e290a5] bg-[#412a56] p-4 sm:p-5 text-white">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#ffb5c0]">
+                  <Sparkles className="h-3.5 w-3.5" /> Recomendado para ti
+                </p>
+                <p className="mt-1 text-base font-bold">Ahorra eligiendo un paquete</p>
+                <p className="mt-1 text-xs text-white/80">
+                  {patBestPackage.title} · ahorras $
+                  {Math.max(
+                    0,
+                    Number(patBestPackage.originalPrice || 0) - Number(patBestPackage.promoPrice || 0)
+                  ).toFixed(2)}{' '}
+                  · +{patBestPackage.pointsAwarded} pts
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHidePkgBanner(true)}
+                aria-label="Ocultar recomendación"
+                className="shrink-0 rounded-lg p-1 text-white/70 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPatSpecFilter('todas');
+                  document
+                    .getElementById('veso-paquetes')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="min-h-[40px] rounded-xl bg-[#ffb5c0] px-4 text-xs font-bold text-[#412a56] cursor-pointer"
+              >
+                Ver paquetes
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleId(patComboIds, patBestPackage.id, setPatComboIds)}
+                className={`min-h-[40px] rounded-xl border px-4 text-xs font-bold cursor-pointer ${
+                  patComboIds.includes(patBestPackage.id)
+                    ? 'border-[#ffb5c0] bg-white/15 text-white'
+                    : 'border-white/40 text-white hover:bg-white/10'
+                }`}
+              >
+                {patComboIds.includes(patBestPackage.id) ? 'Paquete agregado ✓' : 'Agregar este paquete'}
+              </button>
+              <span className="text-xs font-bold tabular-nums text-white/85">
+                ${Number(patBestPackage.promoPrice || 0).toFixed(2)}{' '}
+                <s className="font-medium text-white/50">
+                  ${Number(patBestPackage.originalPrice || 0).toFixed(2)}
+                </s>
+              </span>
+            </div>
+          </section>
+        )}
+
         {/* 1. Servicios con filtro por especialidad */}
         <section className="rounded-3xl border border-[#e5dce9] bg-white p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -930,7 +1139,10 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       </span>
                       <span className="truncate">{srv.name}</span>
                     </p>
-                    <p className={`mt-1 text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#1d1822]/65'}`}>
+                    <p className={`mt-1 flex items-center gap-1 text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#1d1822]/65'}`}>
+                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                        {specialtyIcon(specNameById.get(srv.specialtyId) || 'VESO', 'h-3.5 w-3.5')}
+                      </span>
                       {specNameById.get(srv.specialtyId) || 'VESO'}
                       {srv.durationMinutes > 0 ? ` · ${srv.durationMinutes} min` : ''} · +{srv.pointsAwarded} pts
                     </p>
@@ -944,8 +1156,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
 
           {combos.length > 0 && patSpecFilter === 'todas' && (
-            <div className="border-t border-[#e5dce9] pt-4 space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wide text-[#e290a5]">Combos promocionales</p>
+            <div id="veso-paquetes" className="border-t border-[#e5dce9] pt-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#e290a5]">Paquetes promocionales</p>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {combos.map((cb) => {
                   const selected = patComboIds.includes(cb.id);
@@ -963,7 +1175,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{cb.title}</p>
                         <p className={`text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
-                          Combo · +{cb.pointsAwarded} pts
+                          Paquete · +{cb.pointsAwarded} pts
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-bold tabular-nums">
@@ -1002,11 +1214,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               <Clock className="h-4 w-4 text-[#e290a5]" />
               Horas para {patDate}
               <span className="ml-auto text-[11px] font-medium text-[#1d1822]/55">
-                Transparente = ocupada
+                En gris = no disponible
               </span>
             </p>
             <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {patHours.map((h) => {
+                const blocked = Boolean(patBlocked[normalizeHour(h)]);
                 const busy = patOccupied.has(normalizeHour(h));
                 const active = patHour === h;
                 return (
@@ -1015,17 +1228,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     type="button"
                     disabled={busy}
                     onClick={() => setPatHour(h)}
+                    title={blocked && patBlocked[normalizeHour(h)] ? patBlocked[normalizeHour(h)] : undefined}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                      busy
-                        ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
-                        : active
-                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
-                          : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      blocked
+                        ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
+                        : busy
+                          ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
+                          : active
+                            ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                            : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
                     }`}
                   >
                     <span>{h}</span>
                     <span className="text-[10px] font-medium">
-                      {busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
+                      {blocked ? 'No disponible' : busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
                     </span>
                   </button>
                 );
@@ -1034,7 +1250,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
         </section>
 
-        {/* 3. Gift Card VIP y Confirmación */}
+        {/* 3. VESO Wallet y confirmación */}
         <section className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#412a56]">3. Resumen y confirmación</h3>
@@ -1048,7 +1264,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <CreditCard className="h-5 w-5 shrink-0 text-[#e290a5]" />
-                  <span className="text-sm font-bold text-[#412a56]">¿Deseas usar tu Gift Card?</span>
+                  <span className="text-sm font-bold text-[#412a56]">¿Deseas usar tu {patCardLabel}?</span>
                 </div>
                 <button
                   type="button"
@@ -1059,7 +1275,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       : 'bg-[#ffb5c0] text-[#412a56]'
                   }`}
                 >
-                  {patUseGiftCard ? 'Usando Gift Card ✓' : 'Usar Gift Card'}
+                  {patUseGiftCard ? `Usando ${patCardLabel} ✓` : `Usar ${patCardLabel}`}
                 </button>
               </div>
 
@@ -1067,7 +1283,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 <div className="space-y-2 border-t border-[#e5dce9] pt-3">
                   {myActiveGiftCards.length === 0 ? (
                     <p className="text-xs font-semibold text-[#412a56]/75">
-                      No tienes una Gift Card activa con saldo en este momento.
+                      No tienes saldo disponible en tu tarjeta VESO en este momento.
                     </p>
                   ) : (
                     <>
@@ -1087,7 +1303,11 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div className="rounded-xl bg-[#fff0f3] p-2.5">
                           <p className="text-[#412a56]/70">Saldo disponible</p>
-                          <p className="text-base font-bold text-[#412a56] tabular-nums">
+                          <p
+                            className={`text-base font-bold tabular-nums ${
+                              patCardInsufficient ? 'text-[#c0243f]' : 'text-[#412a56]'
+                            }`}
+                          >
                             ${patCardBalance.toFixed(2)}
                           </p>
                         </div>
@@ -1099,17 +1319,17 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         </div>
                       </div>
                       {patCardInsufficient ? (
-                        <div className="flex items-start gap-2 rounded-xl border border-[#e290a5] bg-[#fff0f3] p-3 text-xs font-semibold text-[#412a56]">
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e290a5]" />
+                        <div className="flex items-start gap-2 rounded-xl border border-[#c0243f] bg-white p-3 text-xs font-semibold text-[#c0243f]">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                           <p>
-                            Tu saldo no alcanza para cubrir toda la reservación. Necesitarás{' '}
-                            <span className="font-bold tabular-nums">${patExtraUsd.toFixed(2)} USD extra</span>{' '}
-                            (se coordinará el pago por WhatsApp y quedará pendiente hasta que nuestro equipo confirme).
+                            Tu saldo no alcanza: te faltan{' '}
+                            <span className="font-bold tabular-nums">${patShortUsd.toFixed(2)} USD</span>. Recarga tu{' '}
+                            {patCardLabel} o paga ese valor en efectivo en caja.
                           </p>
                         </div>
                       ) : patTotalUsd > 0 ? (
                         <p className="text-xs font-semibold text-[#412a56]">
-                          Tu Gift Card cubre el 100% de esta reservación (${patTotalUsd.toFixed(2)}). Quedará pendiente hasta confirmación.
+                          Tu saldo cubre el 100% de esta reservación (${patTotalUsd.toFixed(2)}). Quedará pendiente hasta confirmación.
                         </p>
                       ) : null}
                     </>
@@ -1128,20 +1348,29 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           />
 
           <div className="space-y-1.5 rounded-2xl bg-white p-3.5 text-sm">
-            <div className="flex justify-between text-[#1d1822]/75">
+            <div className={`flex justify-between ${patCardInsufficient ? 'text-[#c0243f]' : 'text-[#1d1822]/75'}`}>
               <span>Total servicios</span>
               <span className="font-semibold tabular-nums">${patTotalUsd.toFixed(2)}</span>
             </div>
             {patUseGiftCard && patGiftCardApplied > 0 && (
               <div className="flex justify-between text-[#412a56]">
-                <span>A cubrir con Gift Card</span>
+                <span>A cubrir con tu saldo</span>
                 <span className="font-semibold tabular-nums">-${patGiftCardApplied.toFixed(2)}</span>
               </div>
             )}
-            <div className="flex justify-between border-t border-[#e5dce9] pt-2 text-base font-bold text-[#412a56]">
+            <div
+              className={`flex justify-between border-t border-[#e5dce9] pt-2 text-base font-bold ${
+                patCardInsufficient ? 'text-[#c0243f]' : 'text-[#412a56]'
+              }`}
+            >
               <span>{patUseGiftCard && patActiveCard ? 'Valor extra a pagar' : 'Total estimado'}</span>
               <span className="tabular-nums">${patExtraUsd.toFixed(2)}</span>
             </div>
+            {patCardInsufficient && (
+              <p className="text-[11px] font-bold text-[#c0243f]">
+                Ese valor extra se paga en caja (efectivo) al llegar, o recarga tu {patCardLabel}.
+              </p>
+            )}
           </div>
 
           <button
@@ -1156,7 +1385,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
 
         {/* Mis reservaciones */}
         <section className="rounded-3xl border border-[#e5dce9] bg-white p-4 sm:p-5 space-y-3">
-          <h3 className="text-base font-bold text-[#412a56]">Mis reservaciones</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#412a56]">Mis reservaciones</h3>
+            <button
+              type="button"
+              onClick={() => {
+                clearETagCache('/api/bookings');
+                onRefreshData();
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#fff0f3] px-3 text-xs font-bold text-[#412a56] cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Actualizar estado
+            </button>
+          </div>
           {bookings.length === 0 ? (
             <p className="rounded-2xl bg-[#fff0f3] p-4 text-center text-sm text-[#412a56]/70">
               Aún no tienes reservaciones registradas.
@@ -1176,8 +1418,16 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       <p className="min-w-0 text-sm font-bold text-[#412a56] break-words">
                         {b.items.map((i) => i.name).join(', ')}
                       </p>
-                      <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-bold capitalize ${statusPillClass(b.status)}`}>
-                        {b.status}
+                      <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-bold ${statusPillClass(b.status)}`}>
+                        {b.status === 'pendiente'
+                          ? 'Pendiente de confirmación'
+                          : b.status === 'confirmada'
+                            ? 'Confirmada'
+                            : b.status === 'completada'
+                              ? 'Completada'
+                              : b.status === 'cancelada'
+                                ? 'Cancelada'
+                                : b.status}
                       </span>
                     </div>
                     <p className="text-xs text-[#1d1822]/70 tabular-nums">
@@ -1185,7 +1435,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     </p>
                     {b.giftCardCode && (
                       <p className="text-xs font-semibold text-[#412a56] tabular-nums">
-                        Gift Card: {b.giftCardCode} (-${Number(b.giftCardDiscountUsd || 0).toFixed(2)})
+                        Tarjeta: {b.giftCardCode} (-${Number(b.giftCardDiscountUsd || 0).toFixed(2)})
                         {extra > 0 ? ` · Extra $${extra.toFixed(2)}` : ''}
                       </p>
                     )}
@@ -1240,7 +1490,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                   )}
                   <h3 className="text-lg font-bold text-[#412a56]">
                     {patResultModal.insufficient
-                      ? 'Saldo insuficiente en Gift Card'
+                      ? 'Saldo insuficiente en tu tarjeta'
                       : 'Reservación pendiente registrada'}
                   </h3>
                 </div>
@@ -1266,7 +1516,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 {patResultModal.insufficient && (
                   <>
                     <div className="flex justify-between text-xs tabular-nums">
-                      <span>Saldo en Gift Card:</span>
+                      <span>Saldo en tu tarjeta:</span>
                       <span className="font-bold">${patResultModal.cardBalanceUsd.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-xs tabular-nums">
@@ -1283,35 +1533,26 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
 
               <p className="text-xs text-[#1d1822]/75">
                 {patResultModal.insufficient
-                  ? 'Tu reservación quedó en estado PENDIENTE. Coordina el pago del valor extra por WhatsApp; en cuanto se confirme el pago, nuestro equipo confirmará tu cita.'
-                  : 'Tu reservación quedó en estado PENDIENTE hasta que un empleado, gerente o administrador la confirme.'}
+                  ? 'Tu reservación quedó en estado PENDIENTE. Con el comprobante de pago, el equipo confirma tu cita.'
+                  : 'Tu reservación quedó en estado PENDIENTE hasta que el personal la confirme.'}
               </p>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <a
-                  href={buildWhatsappUrl(
-                    config.contactWhatsapp,
-                    `Hola VESO Integral, acabo de reservar ${patResultModal.servicesSummary} para el ${patResultModal.date} a las ${patResultModal.hour}.${
-                      patResultModal.insufficient
-                        ? ` Mi Gift Card no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar.`
-                        : ' Quedo atento/a a la confirmación de mi cita.'
-                    }`
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#ffb5c0] px-4 text-sm font-bold text-[#412a56]"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  {patResultModal.insufficient ? 'Pagar extra por WhatsApp' : 'Escribir por WhatsApp'}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPatResultModal(null)}
-                  className="min-h-[44px] rounded-xl bg-[#412a56] px-5 text-sm font-bold text-white cursor-pointer"
-                >
-                  Entendido
-                </button>
-              </div>
+              <PaymentProofNotice
+                whatsapp={config.contactWhatsapp}
+                waText={`Hola VESO Integral, acabo de reservar ${patResultModal.servicesSummary} para el ${patResultModal.date} a las ${patResultModal.hour}.${
+                  patResultModal.insufficient
+                    ? ` Mi saldo VESO no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar. Adjunto mi comprobante de pago.`
+                    : ' Adjunto mi comprobante de pago para que confirmen mi cita.'
+                }`}
+              />
+
+              <button
+                type="button"
+                onClick={() => setPatResultModal(null)}
+                className="min-h-[44px] w-full rounded-xl border border-[#e5dce9] px-5 text-sm font-bold text-[#412a56] cursor-pointer"
+              >
+                Entendido
+              </button>
             </div>
           </div>
         )}
@@ -1334,13 +1575,18 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         </p>
       </div>
 
-      {/* 3 pestañas adaptadas al ancho completo del móvil */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e5dce9] bg-[#fff0f3] p-1.5">
+      {/* Pestañas adaptadas al ancho completo del móvil */}
+      <div
+        className={`grid gap-1.5 rounded-2xl border border-[#e5dce9] bg-[#fff0f3] p-1.5 ${
+          isManager ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+      >
         {(
           [
             { id: 'reservaciones', label: 'Reservaciones' },
             { id: 'servicios', label: 'Servicios' },
             { id: 'agendar', label: 'Agendar' },
+            ...(isManager ? [{ id: 'bloqueos', label: 'Bloqueos' }] : []),
           ] as Array<{ id: StaffTab; label: string }>
         ).map((t) => (
           <button
@@ -1549,7 +1795,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 >
                   {DEFAULT_HOURS.map((h) => (
                     <option key={h} value={h}>
-                      {h} {wkOccupied.has(h) ? '(Ocupada)' : '(Disponible)'}
+                      {h}{' '}
+                      {wkBlocked[h]
+                        ? '(No disponible)'
+                        : wkOccupied.has(h)
+                          ? '(Ocupada)'
+                          : '(Disponible)'}
                     </option>
                   ))}
                 </select>
@@ -1623,7 +1874,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             </div>
           </div>
 
-          {/* Búsqueda de Gift Card (bloqueada hasta seleccionar >= 1 servicio) */}
+          {/* Búsqueda de tarjeta VESO (bloqueada hasta seleccionar >= 1 servicio) */}
           <div
             className={`rounded-3xl border p-4 sm:p-5 space-y-3 transition-opacity ${
               wkGcUnlocked
@@ -1638,12 +1889,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 <Lock className="h-5 w-5 shrink-0 text-[#412a56]/60" />
               )}
               <h3 className="text-base font-bold text-[#412a56]">
-                2. Buscar Gift Card (cédula o usuario)
+                2. Buscar tarjeta VESO (cédula o usuario)
               </h3>
             </div>
             {!wkGcUnlocked && (
               <p className="text-xs font-semibold text-[#412a56]/75">
-                Selecciona al menos 1 servicio para activar la búsqueda de Gift Card.
+                Selecciona al menos 1 servicio para activar la búsqueda de la tarjeta VESO.
               </p>
             )}
 
@@ -1693,19 +1944,27 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             : 'bg-[#ffb5c0] text-[#412a56]'
                         }`}
                       >
-                        {wkUseCard ? 'Aplicando Gift Card ✓' : 'Usar Gift Card'}
+                        {wkUseCard ? 'Aplicando tarjeta ✓' : 'Usar tarjeta'}
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="rounded-xl bg-[#fff0f3] p-2.5">
                         <p className="text-[#412a56]/70">Saldo disponible</p>
-                        <p className="text-base font-bold text-[#412a56] tabular-nums">
+                        <p
+                          className={`text-base font-bold tabular-nums ${
+                            wkUsdShort > 0 ? 'text-[#c0243f]' : 'text-[#412a56]'
+                          }`}
+                        >
                           ${Number(wkFoundCard.balanceUsd || 0).toFixed(2)}
                         </p>
                       </div>
                       <div className="rounded-xl bg-[#fff0f3] p-2.5">
                         <p className="text-[#412a56]/70">Puntos disponibles</p>
-                        <p className="text-base font-bold text-[#412a56] tabular-nums">
+                        <p
+                          className={`text-base font-bold tabular-nums ${
+                            wkPtsShort > 0 ? 'text-[#c0243f]' : 'text-[#412a56]'
+                          }`}
+                        >
                           {wkFoundCard.points} pts
                         </p>
                       </div>
@@ -1723,7 +1982,9 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             step="0.50"
                             value={wkApplyUsd}
                             onChange={(e) => setWkApplyUsd(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                            className={`mt-1 min-h-[40px] w-full rounded-xl border px-3 text-sm tabular-nums ${
+                              wkUsdShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                            }`}
                           />
                         </div>
                         <div>
@@ -1736,19 +1997,31 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             max={wkFoundCard.points}
                             value={wkApplyPts}
                             onChange={(e) => setWkApplyPts(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                            className={`mt-1 min-h-[40px] w-full rounded-xl border px-3 text-sm tabular-nums ${
+                              wkPtsShort > 0 ? 'border-[#c0243f] text-[#c0243f] font-bold' : 'border-[#e5dce9]'
+                            }`}
                           />
                         </div>
                       </div>
                     )}
+                    {wkUseCard && (wkUsdShort > 0 || wkPtsShort > 0) && (
+                      <p className="flex items-start gap-1.5 rounded-xl border border-[#c0243f] bg-white p-2.5 text-[11px] font-semibold text-[#c0243f]">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {wkUsdShort > 0 && <>El saldo no alcanza: faltan ${wkUsdShort.toFixed(2)} USD. </>}
+                          {wkPtsShort > 0 && <>Los puntos no alcanzan: faltan {wkPtsShort} pts. </>}
+                          Se puede recargar la tarjeta o cobrar el resto en efectivo en caja.
+                        </span>
+                      </p>
+                    )}
                   </>
                 ) : wkFoundUser ? (
                   <p className="text-xs font-semibold text-[#412a56]">
-                    Cliente encontrado: <strong>{wkFoundUser.fullName}</strong> (@{wkFoundUser.username}), pero no tiene una Gift Card activa.
+                    Cliente encontrado: <strong>{wkFoundUser.fullName}</strong> (@{wkFoundUser.username}), pero no tiene una tarjeta VESO activa.
                   </p>
                 ) : (
                   <p className="text-xs font-semibold text-[#412a56]/75">
-                    No se encontró Gift Card con esa cédula o usuario.
+                    No se encontró tarjeta VESO con esa cédula o usuario.
                   </p>
                 )}
               </div>
@@ -1782,7 +2055,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               className="min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm"
             />
             <p className="rounded-xl bg-[#f6f3f8] px-3 py-2 text-xs font-semibold text-[#412a56]">
-              Al confirmar el servicio se acreditarán automáticamente los puntos al paciente y a su Gift Card.
+              Al confirmar el servicio se acreditarán automáticamente los puntos al paciente y a su tarjeta VESO.
             </p>
             <div className="rounded-2xl bg-[#fff0f3] p-3.5 text-sm space-y-1">
               <div className="flex justify-between">
@@ -1791,7 +2064,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
               {wkDeductUsdNum > 0 && (
                 <div className="flex justify-between text-[#412a56]">
-                  <span>Descuento Gift Card</span>
+                  <span>Descuento tarjeta VESO</span>
                   <span className="font-semibold tabular-nums">-${wkDeductUsdNum.toFixed(2)}</span>
                 </div>
               )}
@@ -1993,6 +2266,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             />
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {agHours.map((h) => {
+                const blocked = Boolean(agBlocked[normalizeHour(h)]);
                 const busy = agOccupied.has(normalizeHour(h));
                 const active = agHour === h;
                 return (
@@ -2002,16 +2276,18 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     disabled={busy}
                     onClick={() => setAgHour(h)}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                      busy
-                        ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
-                        : active
-                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
-                          : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      blocked
+                        ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
+                        : busy
+                          ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
+                          : active
+                            ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                            : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
                     }`}
                   >
                     <span>{h}</span>
                     <span className="text-[10px] font-medium">
-                      {busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
+                      {blocked ? 'No disponible' : busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
                     </span>
                   </button>
                 );
@@ -2019,14 +2295,14 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             </div>
           </div>
 
-          {/* 4. Gift Card opcional y confirmación */}
+          {/* 4. Tarjeta VESO opcional y confirmación */}
           <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-3">
             {agPatientCard && (
               <div className="rounded-2xl border border-[#e290a5] bg-white p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#412a56]">
-                      Gift Card: {agPatientCard.code}
+                      Tarjeta: {agPatientCard.code}
                     </p>
                     <p className="text-[11px] text-[#412a56]/75 tabular-nums">
                       Saldo ${Number(agPatientCard.balanceUsd || 0).toFixed(2)} · {agPatientCard.points} pts
@@ -2046,7 +2322,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         : 'bg-[#ffb5c0] text-[#412a56]'
                     }`}
                   >
-                    {agUseCard ? 'Aplicada ✓' : 'Usar Gift Card'}
+                    {agUseCard ? 'Aplicada ✓' : 'Usar tarjeta'}
                   </button>
                 </div>
                 {agUseCard && (
@@ -2066,7 +2342,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         checked={agDeductNow}
                         onChange={(e) => setAgDeductNow(e.target.checked)}
                       />
-                      Descontar el saldo de la Gift Card ahora mismo
+                      Descontar el saldo de la tarjeta ahora mismo
                     </label>
                   </div>
                 )}
@@ -2105,7 +2381,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
               {agDiscountUsd > 0 && (
                 <div className="flex justify-between text-[#412a56]">
-                  <span>Gift Card</span>
+                  <span>Tarjeta VESO</span>
                   <span className="font-semibold tabular-nums">-${agDiscountUsd.toFixed(2)}</span>
                 </div>
               )}
@@ -2191,7 +2467,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 {Number(detailBooking.giftCardDiscountUsd || 0) > 0 && (
                   <div className="flex justify-between text-[#412a56]">
                     <span>
-                      Gift Card {detailBooking.giftCardCode || ''}
+                      Tarjeta {detailBooking.giftCardCode || ''}
                       {detailBooking.giftCardDeducted ? ' (descontada)' : ' (por descontar)'}
                     </span>
                     <span>-${Number(detailBooking.giftCardDiscountUsd || 0).toFixed(2)}</span>
@@ -2216,46 +2492,75 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               </div>
             )}
 
-            {/* Administración de Gift Card vinculada */}
+            {/* Administración de la tarjeta vinculada */}
             {linkedDetailCard && detailBooking.status !== 'cancelada' && (
               <div className="rounded-2xl border border-[#e290a5] bg-white p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#412a56]">
                     <Sparkles className="h-4 w-4 text-[#e290a5]" />
-                    <span>Gift Card {linkedDetailCard.code}</span>
+                    <span>Tarjeta {linkedDetailCard.code}</span>
                   </div>
                   <span className="text-xs font-bold text-[#412a56] tabular-nums">
                     ${Number(linkedDetailCard.balanceUsd || 0).toFixed(2)} · {linkedDetailCard.points} pts
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min={0}
-                    max={linkedDetailCard.balanceUsd}
-                    step="0.50"
-                    value={modalDeductUsd}
-                    onChange={(e) => setModalDeductUsd(e.target.value)}
-                    placeholder="USD a descontar"
-                    className="min-h-[38px] rounded-xl border border-[#e5dce9] px-3 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={linkedDetailCard.points}
-                    value={modalDeductPts}
-                    onChange={(e) => setModalDeductPts(e.target.value)}
-                    placeholder="Pts a descontar"
-                    className="min-h-[38px] rounded-xl border border-[#e5dce9] px-3 text-xs tabular-nums"
-                  />
-                </div>
+                {(() => {
+                  const usdShort = Math.max(
+                    0,
+                    Number((Number(modalDeductUsd || 0) - Number(linkedDetailCard.balanceUsd || 0)).toFixed(2))
+                  );
+                  const ptsShort = Math.max(
+                    0,
+                    Math.round(Number(modalDeductPts || 0)) - Number(linkedDetailCard.points || 0)
+                  );
+                  const short = usdShort > 0 || ptsShort > 0;
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          min={0}
+                          max={linkedDetailCard.balanceUsd}
+                          step="0.50"
+                          value={modalDeductUsd}
+                          onChange={(e) => setModalDeductUsd(e.target.value)}
+                          placeholder="USD a descontar"
+                          className={`min-h-[38px] rounded-xl border px-3 text-xs tabular-nums ${
+                            usdShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                          }`}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={linkedDetailCard.points}
+                          value={modalDeductPts}
+                          onChange={(e) => setModalDeductPts(e.target.value)}
+                          placeholder="Pts a descontar"
+                          className={`min-h-[38px] rounded-xl border px-3 text-xs tabular-nums ${
+                            ptsShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                          }`}
+                        />
+                      </div>
+                      {short && (
+                        <p className="flex items-start gap-1.5 rounded-xl border border-[#c0243f] bg-[#fff0f3] p-2 text-[11px] font-semibold text-[#c0243f]">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {usdShort > 0 && <>El saldo no alcanza: faltan ${usdShort.toFixed(2)} USD. </>}
+                            {ptsShort > 0 && <>Los puntos no alcanzan: faltan {ptsShort} pts. </>}
+                            Recarga la tarjeta o cobra el resto en efectivo en caja.
+                          </span>
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   disabled={modalBusy}
                   onClick={handleApplyGiftCardInModal}
                   className="w-full min-h-[38px] rounded-xl bg-[#ffb5c0] text-xs font-bold text-[#412a56] disabled:opacity-60 cursor-pointer"
                 >
-                  Descontar de Gift Card
+                  Descontar de la tarjeta
                 </button>
               </div>
             )}
@@ -2334,6 +2639,154 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* ---------------- PESTAÑA 4: BLOQUEOS DE HORAS (ADMIN / GERENTE) ---------------- */}
+      {staffTab === 'bloqueos' && isManager && (
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-[#e5dce9] bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-start gap-2">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#e290a5]" />
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#412a56]">Bloquear horas de servicio</h3>
+                <p className="mt-1 text-xs text-[#1d1822]/75">
+                  Para reuniones o viajes: la hora se sigue viendo en la agenda del paciente, más
+                  transparente, y no se puede seleccionar.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Fecha</label>
+              <input
+                type="date"
+                min={todayIsoDate()}
+                value={blDate}
+                onChange={(e) => {
+                  setBlDate(e.target.value);
+                  setBlTimes([]);
+                }}
+                className="mt-1 min-h-[42px] w-full max-w-xs rounded-xl border border-[#e5dce9] px-3 text-sm font-semibold text-[#412a56]"
+              />
+            </div>
+
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#412a56]">
+                <Clock className="h-4 w-4 text-[#e290a5]" />
+                Elige una o varias horas
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+                {DEFAULT_HOURS.map((h) => {
+                  const yaBloqueada = blBlocked[h] !== undefined;
+                  const reservada = blOccupied.has(h) && !yaBloqueada;
+                  const sel = blTimes.includes(h);
+                  return (
+                    <button
+                      key={h}
+                      type="button"
+                      disabled={reservada || blBusy}
+                      onClick={() =>
+                        setBlTimes((prev) =>
+                          prev.includes(h) ? prev.filter((x) => x !== h) : [...prev, h]
+                        )
+                      }
+                      className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                        yaBloqueada
+                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                          : reservada
+                            ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
+                            : sel
+                              ? 'border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer'
+                              : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      }`}
+                    >
+                      <span>{h}</span>
+                      <span className="text-[10px] font-medium">
+                        {yaBloqueada ? 'Bloqueada' : reservada ? 'Reservada' : sel ? 'Elegida' : 'Libre'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Motivo (opcional)</label>
+              <input
+                type="text"
+                value={blNote}
+                maxLength={160}
+                onChange={(e) => setBlNote(e.target.value)}
+                placeholder="Reunión, viaje, capacitación..."
+                className="mt-1 min-h-[42px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm text-[#412a56]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={blBusy || blTimes.length === 0}
+                onClick={() => handleBlockHours('block', blTimes)}
+                className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-sm font-bold ${
+                  blBusy || blTimes.length === 0
+                    ? 'cursor-not-allowed bg-[#412a56]/40 text-white'
+                    : 'cursor-pointer bg-[#412a56] text-white'
+                }`}
+              >
+                <Lock className="h-4 w-4" />
+                {blBusy
+                  ? 'Guardando...'
+                  : blTimes.length > 0
+                    ? `Bloquear ${blTimes.length} hora(s)`
+                    : 'Bloquear horas'}
+              </button>
+              {blTimes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBlTimes([])}
+                  className="min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-xs font-semibold text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
+                >
+                  Limpiar selección
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-2">
+            <h4 className="text-sm font-bold text-[#412a56]">Bloqueadas el {blDate}</h4>
+            {Object.keys(blBlocked).length === 0 ? (
+              <p className="text-xs text-[#1d1822]/70">No hay horas bloqueadas este día.</p>
+            ) : (
+              <ul className="space-y-2">
+                {Object.entries(blBlocked)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([h, note]) => (
+                    <li
+                      key={h}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#e5dce9] bg-white px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold tabular-nums text-[#412a56]">{h}</p>
+                        {note ? (
+                          <p className="truncate text-[11px] text-[#1d1822]/70">{note}</p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={blBusy}
+                        onClick={() => handleBlockHours('unblock', [h])}
+                        className="min-h-[32px] shrink-0 rounded-lg border border-[#e5dce9] px-2.5 text-[11px] font-bold text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <p className="text-[11px] text-[#1d1822]/60">
+              El bloqueo se guarda al instante; el paciente lo ve al abrir su agenda.
+            </p>
           </div>
         </div>
       )}

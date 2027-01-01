@@ -1,20 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2, AlertTriangle, FileText, BookmarkCheck, CalendarPlus, CalendarOff } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
+import { PatientAchievements } from './PatientAchievements';
+import { ClinicalNotesCard } from './ClinicalNotesCard';
+import { ConsentSignatureCard } from './ConsentSignatureCard';
+import { PatientClinicalSummary } from './PatientClinicalSummary';
+import { isInFollowUp, setFollowUp } from '../lib/clinicalNotes';
+import { PatientFeedback } from './PatientFeedback';
+import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
-  fetchTreatmentPhotoBlobUrl,
-  fetchTreatmentPhotoPairs,
-  formatPhotoDate,
-  uploadTreatmentPhoto,
-} from '../lib/vesoPhotos';
-import type {
-  PublicUser,
-  SiteConfig,
-  TreatmentPhotoPair,
-  TreatmentPhotoRef,
-  TreatmentPhotoSlot,
-  TreatmentProgressEntry,
-} from '../lib/types';
+  MAX_TRACKING_PHOTOS,
+  archiveTrackingPhoto,
+  attachSpecialtyToLog,
+  deleteTrackingPhoto,
+  fetchLegacyPairs,
+  groupPhotos,
+  loadPhotoUrl,
+  mergeTrackingPhotos,
+  uploadTrackingPhoto,
+  type TrackingPhoto,
+} from '../lib/vesoPhotoHistory';
+import type { PublicUser, SiteConfig, SpecialtyItem, TreatmentPhotoPair, TreatmentProgressEntry } from '../lib/types';
 
 interface TreatmentTrackingViewProps {
   user: PublicUser;
@@ -22,31 +28,28 @@ interface TreatmentTrackingViewProps {
   logs: TreatmentProgressEntry[];
   patients: PublicUser[];
   onRefresh: () => void;
+  /** Punto 23: abrir reservas para agendar o bloquear horas desde la ficha. */
+  onOpenReservations?: (patientId: string, tab: 'agendar' | 'bloqueos') => void;
 }
 
 
-interface PhotoThumbProps {
-  pairId: string;
-  slot: TreatmentPhotoSlot;
-  photo: TreatmentPhotoRef | null;
+interface PhotoTileProps {
+  photo: TrackingPhoto;
   label: string;
 }
 
-/** Muestra una foto del par (antes/después) pidiéndola con la sesión del usuario. */
-const PhotoThumb: React.FC<PhotoThumbProps> = ({ pairId, slot, photo, label }) => {
+/** Muestra una foto privada del seguimiento (colección treatmentMedia). */
+const PhotoTile: React.FC<PhotoTileProps> = ({ photo, label }) => {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!photo) {
-      setUrl(null);
-      return;
-    }
     let alive = true;
     setFailed(false);
-    fetchTreatmentPhotoBlobUrl(pairId, slot, photo.mediaId)
-      .then((blobUrl) => {
-        if (alive) setUrl(blobUrl);
+    setUrl(null);
+    loadPhotoUrl(photo)
+      .then((dataUrl) => {
+        if (alive) setUrl(dataUrl);
       })
       .catch(() => {
         if (alive) setFailed(true);
@@ -54,26 +57,26 @@ const PhotoThumb: React.FC<PhotoThumbProps> = ({ pairId, slot, photo, label }) =
     return () => {
       alive = false;
     };
-  }, [pairId, slot, photo]);
+    // Si la foto viene del sistema anterior, la ubicación llega después del listado:
+    // hay que reintentar cuando aparece.
+  }, [photo.key, photo.mediaId, photo.legacy?.pairId, photo.legacy?.slot]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[#e5dce9] bg-[#f6f3f8]">
       <div className="relative aspect-[4/3] w-full">
-        {photo && url ? (
+        {url ? (
           <img src={url} alt={label} className="h-full w-full object-cover" />
-        ) : photo && !failed ? (
+        ) : !failed ? (
           <div className="flex h-full w-full items-center justify-center text-xs text-[#412a56]/60">Cargando foto…</div>
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-[#412a56]/50">
-            {photo ? 'Foto no disponible' : 'Sin foto'}
+            Foto no disponible
           </div>
         )}
       </div>
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <span className="text-[11px] font-bold uppercase tracking-wide text-[#e290a5]">{label}</span>
-        <span className="text-[11px] text-[#1d1822]/65 tabular-nums">
-          {photo ? formatPhotoDate(photo.uploadedAt) : '—'}
-        </span>
+        <span className="text-[11px] text-[#1d1822]/65 tabular-nums">{formatPhotoDate(photo.date)}</span>
       </div>
     </div>
   );
@@ -84,6 +87,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   logs,
   patients,
   onRefresh,
+  onOpenReservations,
 }) => {
   const isPatient = user.role === 'paciente';
   const isManager = ['superadmin', 'admin', 'gerente'].includes(user.role);
@@ -92,43 +96,91 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   const [patientSearch, setPatientSearch] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
   const [conditionName, setConditionName] = useState(user.diseases[0] || '');
+  // Punto 25: primero se elige la especialidad; las fotos quedan dentro de ella.
+  const [specialty, setSpecialty] = useState('');
+  const [specialties, setSpecialties] = useState<SpecialtyItem[]>([]);
   const [score, setScore] = useState(6);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [lastPhotoDims, setLastPhotoDims] = useState<string>('');
-  const [pairs, setPairs] = useState<TreatmentPhotoPair[]>([]);
-  const [pairsBusy, setPairsBusy] = useState(false);
-  const [pairsError, setPairsError] = useState<string | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const pairsPatientId = canViewAllPatients ? selectedPatientId : user.id;
+  const photosPatientId = canViewAllPatients ? selectedPatientId : user.id;
+  const [legacyPairs, setLegacyPairs] = useState<TreatmentPhotoPair[]>([]);
+  // Punto 23: resumen de la consulta y filtro de pacientes en seguimiento.
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [onlyFollowUp, setOnlyFollowUp] = useState(false);
+  const [followUpBusy, setFollowUpBusy] = useState(false);
 
-  const loadPairs = useCallback(async (patientId: string) => {
-    if (!patientId) {
-      setPairs([]);
+  // Fotos del sistema anterior (Cloud Run): se piden con la sesión y se muestran
+  // junto a las nuevas para no perder el historial que ya existía.
+  useEffect(() => {
+    let alive = true;
+    if (!photosPatientId) {
+      setLegacyPairs([]);
       return;
     }
-    setPairsBusy(true);
-    setPairsError(null);
+    fetchLegacyPairs(photosPatientId).then((pairs) => {
+      if (alive) setLegacyPairs(pairs);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [photosPatientId]);
+
+  // Punto 21: el historial de fotos sale de los registros de seguimiento con foto,
+  // más las fotos que ya existían en el sistema anterior.
+  const photoGroups = useMemo(
+    () =>
+      groupPhotos(
+        mergeTrackingPhotos(
+          logs.filter((log) => log.patientUserId === photosPatientId),
+          legacyPairs
+        )
+      ),
+    [logs, photosPatientId, legacyPairs]
+  );
+
+  const handleArchivePhoto = async (photo: TrackingPhoto) => {
+    if (!isManager || archiveBusy) return;
+    setArchiveBusy(photo.mediaId);
+    setArchiveError(null);
+    setFeedback(null);
     try {
-      setPairs(await fetchTreatmentPhotoPairs(patientId));
+      await archiveTrackingPhoto(photo);
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(`Foto del ${formatPhotoDate(photo.date)} archivada en Google Drive.`);
     } catch (err) {
-      setPairsError(err instanceof Error ? err.message : 'No se pudieron cargar las fotos.');
+      setArchiveError(err instanceof Error ? err.message : 'No se pudo archivar la foto.');
     } finally {
-      setPairsBusy(false);
+      setArchiveBusy(null);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    void loadPairs(pairsPatientId);
-  }, [pairsPatientId, loadPairs]);
+    let alive = true;
+    apiRequest<{ data?: SpecialtyItem[] }>('/api/specialties')
+      .then((res) => {
+        if (!alive) return;
+        const list = (res?.data || []).filter((s) => s && s.isActive !== false && !s.deletedAt);
+        setSpecialties(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const filteredPatients = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
-    if (!q) return patients;
     return patients.filter((p) => {
+      if (onlyFollowUp && !isInFollowUp(logs, p.id)) return false;
+      if (!q) return true;
       const cedula = (p.nationalId || p.formResponses?.cedula || '').toLowerCase();
       return (
         p.fullName.toLowerCase().includes(q) ||
@@ -136,23 +188,230 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         cedula.includes(q)
       );
     });
-  }, [patients, patientSearch]);
+  }, [patients, patientSearch, onlyFollowUp, logs]);
 
   const selectedPatient = useMemo(
     () => (canViewAllPatients && selectedPatientId ? patients.find((p) => p.id === selectedPatientId) || null : null),
     [canViewAllPatients, selectedPatientId, patients]
   );
 
+  // Punto 7: el canje del escaner del colaborador no puede escribir en treatmentLogs
+  // (las reglas solo dejan crear registros a nombre propio o al personal), asi que la linea
+  // "Sumaste N puntos en <aliado>" se arma desde las transacciones de las Gift Cards del paciente.
+  type TimelineEntry = TreatmentProgressEntry & { recordedAt?: string };
+  const [pointsFromCards, setPointsFromCards] = useState<TimelineEntry[]>([]);
+  useEffect(() => {
+    const targetId = canViewAllPatients ? selectedPatientId : user.id;
+    if (!targetId) {
+      setPointsFromCards([]);
+      return;
+    }
+    let alive = true;
+    apiRequest<{ data: Array<{ ownerUserId?: string; transactions?: Array<{ id?: string; pointsDelta?: number; note?: string; at?: string }> }> }>(
+      '/api/gift-cards'
+    )
+      .then((res) => {
+        if (!alive) return;
+        const cards = (res.data || []).filter((c) => (c.ownerUserId || '') === targetId);
+        const rows: TimelineEntry[] = [];
+        cards.forEach((card) => {
+          (card.transactions || []).forEach((tx) => {
+            const txId = String(tx.id || '');
+            if (!txId.startsWith('canje_')) return;
+            const pts = Math.round(Number(tx.pointsDelta || 0));
+            if (pts <= 0) return;
+            const when = tx.at ? new Date(tx.at) : new Date();
+            const partner = String(tx.note || '').replace(/^Canje en\s+/i, '').trim();
+            rows.push({
+              id: `canje_${txId}`,
+              patientUserId: targetId,
+              patientName: '',
+              conditionName: 'Puntos VESO',
+              score: 1,
+              kind: 'puntos',
+              title: `Sumaste ${pts} puntos en ${partner || 'el aliado'}`,
+              notes: '',
+              photoMediaId: null,
+              photoUrl: null,
+              recordedAt: when.toISOString(),
+              recordedDate: when.toLocaleDateString('es-EC'),
+              recordedTime: when.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+              recordedByUserId: '',
+              recordedByName: '',
+            } as TimelineEntry);
+          });
+        });
+        setPointsFromCards(rows);
+      })
+      .catch(() => {
+        if (alive) setPointsFromCards([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [canViewAllPatients, selectedPatientId, user.id, logs]);
+
   const visibleLogs = useMemo(() => {
-    if (isPatient) return logs;
-    if (selectedPatientId) return logs.filter((l) => l.patientUserId === selectedPatientId);
-    return logs;
+    // Logros y feedback tienen su propia seccion: no son avances de tratamiento.
+    const base = logs.filter(
+      (l) =>
+        l.kind !== 'logro' &&
+        l.kind !== 'feedback' &&
+        l.kind !== 'etiqueta_foto' &&
+        l.kind !== 'nota_privada' &&
+        l.kind !== 'indicacion' &&
+        l.kind !== 'seguimiento_activo' &&
+        l.kind !== 'seguimiento_fin' &&
+        l.kind !== 'consentimiento'
+    );
+    if (isPatient) return base;
+    if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
+    return base;
   }, [isPatient, logs, selectedPatientId]);
 
+  const timelineLogs = useMemo(() => {
+    const merged: TimelineEntry[] = [...visibleLogs, ...pointsFromCards];
+    return merged.sort((a, b) =>
+      String((b as TimelineEntry).recordedAt || '').localeCompare(String((a as TimelineEntry).recordedAt || ''))
+    );
+  }, [visibleLogs, pointsFromCards]);
+
   const avgScore = useMemo(() => {
-    if (visibleLogs.length === 0) return 0;
-    return visibleLogs.reduce((acc, l) => acc + l.score, 0) / visibleLogs.length;
+    // Puntos, logros y feedback no son avances de tratamiento: no entran en el promedio.
+    const progressLogs = visibleLogs.filter((l) => !l.kind || l.kind === 'avance');
+    if (progressLogs.length === 0) return 0;
+    return progressLogs.reduce((acc, l) => acc + l.score, 0) / progressLogs.length;
   }, [visibleLogs]);
+
+  // Punto 22: etiquetas "mejor / peor" que el paciente pone a sus fotos.
+  // Se guardan como registros de seguimiento con kind 'etiqueta_foto' y el id de la foto.
+  const photoLabels = useMemo(() => {
+    const map = new Map<string, 'mejor' | 'peor'>();
+    logs
+      .filter((l) => l.kind === 'etiqueta_foto' && l.photoMediaId)
+      .slice()
+      .sort((a, b) => String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')))
+      .forEach((l) => {
+        const mediaId = String(l.photoMediaId);
+        const label: 'mejor' | 'peor' = l.title === 'Peor' ? 'peor' : 'mejor';
+        map.set(mediaId, label);
+      });
+    return map;
+  }, [logs]);
+
+  const [labelBusy, setLabelBusy] = useState<string | null>(null);
+
+  const handleLabelPhoto = async (photo: TrackingPhoto, label: 'mejor' | 'peor') => {
+    if (!isPatient) return;
+    if (!photo.mediaId) return;
+    if (labelBusy) return;
+    setLabelBusy(photo.mediaId);
+    setFeedback(null);
+    try {
+      await apiRequest('/api/treatment-logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'etiqueta_foto',
+          conditionName: photo.conditionName,
+          score: label === 'mejor' ? 10 : 1,
+          title: label === 'mejor' ? 'Mejor' : 'Peor',
+          notes: '',
+          photoMediaId: photo.mediaId,
+        }),
+      });
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(`Foto marcada como ${label === 'mejor' ? 'mejor' : 'peor'} resultado.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.');
+    } finally {
+      setLabelBusy(null);
+    }
+  };
+
+  // Punto 23: marcar al paciente "en seguimiento" o quitarlo.
+  const selectedInFollowUp = selectedPatient ? isInFollowUp(logs, selectedPatient.id) : false;
+  const handleToggleFollowUp = async () => {
+    if (!selectedPatient || followUpBusy) return;
+    setFollowUpBusy(true);
+    try {
+      await setFollowUp({
+        patientUserId: selectedPatient.id,
+        patientName: selectedPatient.fullName,
+        on: !selectedInFollowUp,
+      });
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(
+        selectedInFollowUp
+          ? `${selectedPatient.fullName} salió del seguimiento.`
+          : `${selectedPatient.fullName} quedó en seguimiento.`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo cambiar el seguimiento.');
+    } finally {
+      setFollowUpBusy(false);
+    }
+  };
+
+  // Punto 24: Admin y Gerente pueden borrar una foto del paciente, con confirmación.
+  const [photoToDelete, setPhotoToDelete] = useState<TrackingPhoto | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDeletePhoto = async () => {
+    if (!isManager || !photoToDelete || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteTrackingPhoto(photoToDelete);
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(`Foto del ${formatPhotoDate(photoToDelete.date)} eliminada.`);
+      setPhotoToDelete(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'No se pudo eliminar la foto.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  // Archivado automático (punto 21): cuando Admin o Gerente abre el Seguimiento de un
+  // paciente, las fotos que pasan de MAX_TRACKING_PHOTOS se archivan en Drive y recién
+  // entonces se borran de la app. El botón queda como respaldo manual.
+  const autoArchivedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isManager || !photosPatientId) return;
+    const pending = [...photoGroups.values()]
+      .flatMap((list) => list.slice(0, Math.max(0, list.length - MAX_TRACKING_PHOTOS)))
+      .filter((photo) => photo.source === 'app' && !autoArchivedRef.current.has(photo.mediaId));
+    if (pending.length === 0) {
+      // Nada por archivar: apagar el aviso (la vuelta anterior pudo quedar cortada).
+      setArchiveBusy(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      for (const photo of pending) {
+        if (cancelled) return;
+        autoArchivedRef.current.add(photo.mediaId);
+        setArchiveBusy(photo.mediaId);
+        setArchiveError(null);
+        try {
+          await archiveTrackingPhoto(photo);
+          clearETagCache('/api/treatment-logs');
+          onRefresh();
+          setFeedback(`Foto del ${formatPhotoDate(photo.date)} archivada en Google Drive.`);
+        } catch (err) {
+          setArchiveError(err instanceof Error ? err.message : 'No se pudo archivar la foto.');
+        }
+      }
+      if (!cancelled) setArchiveBusy(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isManager, photosPatientId, photoGroups, onRefresh]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,14 +424,13 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       // La foto de la sesión se guarda fuera de Firestore (Cloud Storage) y rota el
       // par antes/después del tratamiento: la "después" anterior pasa a "antes".
       if (photoFile) {
-        const uploaded = await uploadTreatmentPhoto(photoFile, conditionName, user.id);
-        photoMediaId = uploaded.pair.after?.mediaId || null;
+        const uploaded = await uploadTrackingPhoto(photoFile);
+        photoMediaId = uploaded.mediaId;
         const kb = Math.max(1, Math.round(uploaded.bytes / 1024));
         dimsText = `${uploaded.width}×${uploaded.height} px · ${kb} KB`;
         setLastPhotoDims(dimsText);
-        await loadPairs(user.id);
       }
-      await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
+      const created = await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
         method: 'POST',
         body: JSON.stringify({
           conditionName,
@@ -182,6 +440,10 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           photoMediaId,
         }),
       });
+      // Punto 25: la especialidad se guarda en el registro recién creado.
+      if (specialty && created?.entry?.id) {
+        await attachSpecialtyToLog(created.entry.id, specialty);
+      }
 
       setTitle('');
       setNotes('');
@@ -231,11 +493,69 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         </div>
       )}
 
+      {/* Punto 8 del Word: logros del paciente */}
+      <PatientAchievements
+        patientUserId={isPatient ? user.id : selectedPatientId}
+        patientName={
+          isPatient ? user.fullName : patients.find((p) => p.id === selectedPatientId)?.fullName
+        }
+        canManage={isManager}
+      />
+
+      {/* Punto 9 del Word: como se sintio el paciente */}
+      <PatientFeedback
+        patientUserId={isPatient ? user.id : selectedPatientId}
+        isPatient={isPatient}
+      />
+
+      {/* Punto 23: consentimiento firmado antes del procedimiento */}
+      {!isPatient && selectedPatient && (
+        <ConsentSignatureCard
+          patient={selectedPatient}
+          logs={logs}
+          canSign={canViewAllPatients}
+          canManage={isManager}
+          onRefresh={onRefresh}
+        />
+      )}
+
+      {/* Punto 23: indicaciones para el paciente y notas privadas de la consulta */}
+      {(isPatient || selectedPatientId) && (
+        <ClinicalNotesCard
+          user={user}
+          logs={logs}
+          patientUserId={isPatient ? user.id : selectedPatientId}
+          patientName={
+            isPatient ? user.fullName : patients.find((p) => p.id === selectedPatientId)?.fullName || ''
+          }
+          isPatient={isPatient}
+          canManage={isManager}
+          onRefresh={onRefresh}
+        />
+      )}
+
       {/* Formulario EXCLUSIVO para el paciente */}
       {isPatient && (
         <form onSubmit={handleSave} className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-4">
           <h3 className="text-base font-bold text-[#412a56]">Registrar nuevo avance</h3>
           <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#412a56]">Especialidad *</label>
+              <select
+                required
+                value={specialty}
+                onChange={(e) => setSpecialty(e.target.value)}
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
+              >
+                <option value="">Elige la especialidad de este avance</option>
+                {specialties.map((spec) => (
+                  <option key={spec.id} value={spec.name}>{spec.name}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-[#1d1822]/60">
+                Las fotos de este avance quedan guardadas dentro de la especialidad que elijas.
+              </p>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-[#412a56]">Enfermedad o condición *</label>
               <input
@@ -290,8 +610,8 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
               <Camera className="h-4 w-4 text-[#412a56]" />
               <span>
                 {photoFile
-                  ? `${photoFile.name} (${lastPhotoDims || '1280 px · 80 a 120 KB'})`
-                  : 'Adjuntar foto de esta sesión · 1280 px · 80 a 120 KB'}
+                  ? `${photoFile.name} (${lastPhotoDims || 'se comprime sola antes de subir'})`
+                  : 'Adjuntar foto de esta sesión'}
               </span>
               <input
                 type="file"
@@ -333,6 +653,18 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                 />
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setOnlyFollowUp((v) => !v)}
+              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold cursor-pointer ${
+                onlyFollowUp
+                  ? 'bg-[#412a56] text-[#ffb5c0]'
+                  : 'border border-[#e5dce9] bg-white text-[#412a56]'
+              }`}
+            >
+              <BookmarkCheck className="h-3.5 w-3.5" />
+              Solo en seguimiento
+            </button>
 
             {filteredPatients.length === 0 ? (
               <p className="rounded-2xl bg-[#f6f3f8] p-4 text-center text-xs text-[#1d1822]/65">
@@ -420,6 +752,55 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                       Condición: {selectedPatient.diseases.join(', ')}
                     </p>
                   )}
+                  {String(selectedPatient.formResponses?.alergias || '').trim() && (
+                    <p className="mt-2 inline-flex items-start gap-1.5 rounded-xl bg-[#ffb5c0] px-2.5 py-1.5 text-xs font-bold text-[#412a56]">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      Alergias: {selectedPatient.formResponses?.alergias}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleFollowUp}
+                      disabled={followUpBusy}
+                      className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold disabled:opacity-60 cursor-pointer ${
+                        selectedInFollowUp
+                          ? 'bg-[#ffb5c0] text-[#412a56]'
+                          : 'border border-white/40 text-white'
+                      }`}
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      {selectedInFollowUp ? 'En seguimiento' : 'Marcar en seguimiento'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSummaryOpen(true)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Resumen de la consulta
+                    </button>
+                    {onOpenReservations && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReservations(selectedPatient.id, 'agendar')}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        Agendar próxima cita
+                      </button>
+                    )}
+                    {onOpenReservations && isManager && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReservations(selectedPatient.id, 'bloqueos')}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        <CalendarOff className="h-3.5 w-3.5" />
+                        Bloquear horas
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="rounded-2xl bg-white/10 px-4 py-2">
@@ -438,54 +819,195 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       )}
 
 
-      {/* Fotos por tratamiento: antes / después (máximo dos por tratamiento) */}
+      {/* Fotos por tratamiento: hasta 5 por tratamiento (punto 21) */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[#412a56]">Fotos por tratamiento</h3>
             <p className="mt-0.5 text-xs text-[#1d1822]/70">
-              Cada tratamiento guarda su antes y su después. Al subir una foto nueva, la anterior pasa a ser el antes.
+              Cada tratamiento guarda hasta {MAX_TRACKING_PHOTOS} fotos: la más nueva es el después y las
+              anteriores el antes. Las más viejas se archivan en Drive con su fecha.
             </p>
           </div>
-          {pairsBusy && <span className="text-xs text-[#412a56]/70">Cargando…</span>}
+          {archiveBusy && <span className="text-xs text-[#412a56]/70">Archivando…</span>}
         </div>
 
-        {pairsError && (
-          <p className="rounded-2xl bg-[#fff0f3] px-4 py-3 text-xs font-semibold text-[#412a56]">{pairsError}</p>
+        {archiveError && (
+          <p className="rounded-2xl bg-[#fff0f3] px-4 py-3 text-xs font-semibold text-[#412a56]">{archiveError}</p>
         )}
 
-        {!pairsPatientId ? (
+        {!photosPatientId ? (
           <p className="rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
             Selecciona un paciente para ver sus fotos de tratamiento.
           </p>
-        ) : pairs.length === 0 ? (
+        ) : photoGroups.size === 0 ? (
           <p className="rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
             Todavía no hay fotos de tratamiento. Se guardan al registrar un avance con foto.
           </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            {pairs.map((pair) => (
-              <div key={pair.id} className="rounded-3xl border border-[#e5dce9] bg-white p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-[#412a56]">{pair.conditionName}</p>
-                    <p className="text-[11px] text-[#1d1822]/60">
-                      Actualizado: {formatPhotoDate(pair.updatedAt)}
-                    </p>
+            {[...photoGroups.entries()].map(([condition, allPhotos]) => {
+              const visible = allPhotos.slice(-MAX_TRACKING_PHOTOS);
+              const pending = allPhotos.slice(0, Math.max(0, allPhotos.length - MAX_TRACKING_PHOTOS));
+              const newest = visible[visible.length - 1];
+              return (
+                <div key={condition} className="rounded-3xl border border-[#e5dce9] bg-white p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-[#412a56]">{condition}</p>
+                      <p className="text-[11px] text-[#1d1822]/60">
+                        Actualizado: {newest ? formatPhotoDate(newest.date) : '—'}
+                      </p>
+                    </div>
+                    <span className="rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[11px] font-bold text-[#412a56]">
+                      {visible.length === 1 ? '1 foto' : `${visible.length} fotos`}
+                    </span>
                   </div>
-                  <span className="rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[11px] font-bold text-[#412a56]">
-                    {pair.after ? 'Con foto' : 'Sin foto'}
-                  </span>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {visible.map((photo, index) => {
+                      const isNewest = index === visible.length - 1;
+                      const current = photoLabels.get(photo.mediaId);
+                      return (
+                        <div key={photo.key} className="space-y-1.5">
+                          <PhotoTile photo={photo} label={isNewest ? 'Después' : 'Antes'} />
+                          <div className="flex flex-wrap items-center gap-1">
+                            {isManager && photo.source === 'app' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setPhotoToDelete(photo);
+                                }}
+                                aria-label="Eliminar esta foto"
+                                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg border border-[#e5dce9] bg-white text-[#b3243b] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {current && !isPatient && (
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                                  current === 'mejor'
+                                    ? 'bg-[#412a56] text-[#ffb5c0]'
+                                    : 'border border-[#e290a5] bg-[#fff0f3] text-[#412a56]'
+                                }`}
+                              >
+                                {current === 'mejor' ? 'Mejor' : 'Peor'}
+                              </span>
+                            )}
+                            {isPatient && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={labelBusy === photo.mediaId}
+                                  onClick={() => handleLabelPhoto(photo, 'mejor')}
+                                  className={`min-h-[26px] rounded-lg px-2 text-[11px] font-bold cursor-pointer ${
+                                    current === 'mejor'
+                                      ? 'bg-[#412a56] text-[#ffb5c0]'
+                                      : 'border border-[#e5dce9] bg-white text-[#412a56]'
+                                  }`}
+                                >
+                                  Mejor
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={labelBusy === photo.mediaId}
+                                  onClick={() => handleLabelPhoto(photo, 'peor')}
+                                  className={`min-h-[26px] rounded-lg px-2 text-[11px] font-bold cursor-pointer ${
+                                    current === 'peor'
+                                      ? 'border border-[#e290a5] bg-[#fff0f3] text-[#412a56]'
+                                      : 'border border-[#e5dce9] bg-white text-[#412a56]'
+                                  }`}
+                                >
+                                  Peor
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {pending.length > 0 && (
+                    <div className="mt-3 rounded-2xl bg-[#f6f3f8] px-3 py-2">
+                      <p className="text-[11px] font-semibold text-[#412a56]">
+                        {isManager
+                          ? `${pending.length} ${pending.length === 1 ? 'foto antigua' : 'fotos antiguas'} por archivar en Google Drive.`
+                          : 'Las fotos más antiguas quedan guardadas en el archivo de la clínica.'}
+                      </p>
+                      {isManager && (
+                        <div className="mt-2 space-y-1">
+                          {pending.map((photo) => (
+                            <div key={photo.key} className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-[#1d1822]/70 tabular-nums">
+                                {formatPhotoDate(photo.date)}
+                              </span>
+                              {photo.source === 'app' ? (
+                                <button
+                                  type="button"
+                                  disabled={!!archiveBusy}
+                                  onClick={() => handleArchivePhoto(photo)}
+                                  className="min-h-[26px] rounded-lg border border-[#e5dce9] bg-white px-2 text-[11px] font-bold text-[#412a56] cursor-pointer"
+                                >
+                                  Archivar en Drive
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-[#1d1822]/55">Sistema anterior</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <PhotoThumb pairId={pair.id} slot="before" photo={pair.before} label="Antes" />
-                  <PhotoThumb pairId={pair.id} slot="after" photo={pair.after} label="Después" />
-                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {photoToDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5">
+              <p className="text-sm font-bold text-[#412a56]">
+                ¿Estás seguro que deseas eliminar esta foto permanentemente?
+              </p>
+              <p className="text-xs text-[#1d1822]/70">
+                Se borra la foto del {formatPhotoDate(photoToDelete.date)} del tratamiento{' '}
+                {photoToDelete.conditionName}. El avance y su puntaje se conservan.
+              </p>
+              {deleteError && <p className="text-[11px] font-semibold text-[#b3243b]">{deleteError}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPhotoToDelete(null)}
+                  className="min-h-[38px] rounded-xl border border-[#e5dce9] px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={handleDeletePhoto}
+                  className="min-h-[38px] rounded-xl bg-[#b3243b] px-4 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {deleteBusy ? 'Eliminando…' : 'Eliminar foto'}
+                </button>
               </div>
-            ))}
+            </div>
           </div>
         )}
       </div>
+
+      {summaryOpen && selectedPatient && (
+        <PatientClinicalSummary
+          patient={selectedPatient}
+          logs={logs}
+          onClose={() => setSummaryOpen(false)}
+        />
+      )}
 
       {/* Galería privada de seguimiento */}
       <div className="space-y-3">
@@ -507,7 +1029,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
             </button>
           )}
         </div>
-        {visibleLogs.length === 0 ? (
+        {timelineLogs.length === 0 ? (
           <p className="mt-3 rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
             {selectedPatient
               ? 'Este paciente aún no ha registrado avances ni fotografías.'
@@ -515,7 +1037,18 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           </p>
         ) : (
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleLogs.map((entry) => (
+            {timelineLogs.map((entry) =>
+              entry.kind === 'puntos' ? (
+                <div key={entry.id} className="flex items-center gap-2.5 rounded-2xl border border-[#e5dce9] bg-white px-4 py-3">
+                  <Award className="h-4 w-4 shrink-0 text-[#e290a5]" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#412a56]">{entry.title}</p>
+                    <p className="text-[11px] text-[#1d1822]/60 tabular-nums">
+                      {entry.recordedDate} · {entry.recordedTime}
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <div key={entry.id} className="overflow-hidden rounded-3xl border border-[#e5dce9] bg-white veso-bento-card">
                 {entry.photoUrl ? (
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f6f3f8]">
@@ -551,7 +1084,8 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                   </p>
                 </div>
               </div>
-            ))}
+              )
+            )}
           </div>
         )}
       </div>

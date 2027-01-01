@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiRequest, clearETagCache, setAuthToken, uploadMediaFile } from './lib/api';
+import { doctorNamesLabel } from './lib/specialtyDoctors';
 import { firebaseAuth } from './lib/firebase';
 import {
   isRegistrationInFlight,
@@ -205,6 +206,11 @@ export default function App() {
   const [toast, setToast] = useState<{ title: string; body: string } | null>(null);
   // Se incrementa cuando cambia un horario ocupado: solo refresca la fecha visible.
   const [slotTick, setSlotTick] = useState(0);
+  // Punto 23: desde la ficha del paciente se puede agendar su próxima cita o bloquear horas.
+  const [reservationsFocus, setReservationsFocus] = useState<{
+    patientId: string;
+    tab: 'agendar' | 'bloqueos';
+  } | null>(null);
 
   // Gestión de servicios/puntos directamente en la pestaña Puntos
   const [ptsNewSpecId, setPtsNewSpecId] = useState('');
@@ -621,9 +627,12 @@ export default function App() {
       !rawSplash || rawSplash === '/splash-veso.jpg'
         ? '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg'
         : rawSplash;
+    // El video de la pantalla de inicio viaja con la app (public/assets/splash-veso.mp4).
+    const rawSplashVideo = '/assets/splash-veso.mp4';
     return (
       <SplashScreen
         imageUrl={resolvedSplashUrl}
+        videoUrl={rawSplashVideo || undefined}
         tagline={bootstrap?.config.heroTitle || 'Tu piel en las mejores manos'}
         onFinish={handleSplashFinish}
       />
@@ -632,15 +641,14 @@ export default function App() {
 
   if (!bootstrap) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6 text-center">
-        <img src="/pwa-192x192.png" alt="VESO" className="h-16 w-16 rounded-full object-cover" />
-        <h1 className="mt-4 text-lg font-bold text-[#412a56]">VESO Integral</h1>
-        <p className="mt-2 text-sm text-[#1d1822]/75">{bootError || 'Cargando información de la clínica…'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#422556] px-6 text-center">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" aria-hidden />
+        <p className="mt-4 text-sm font-semibold text-white/80">{bootError || 'Cargando…'}</p>
         {bootError && (
           <button
             type="button"
             onClick={loadBootstrap}
-            className="mt-4 min-h-[44px] rounded-xl bg-[#412a56] px-5 text-sm font-semibold text-white"
+            className="mt-4 min-h-[44px] rounded-xl bg-white px-5 text-sm font-semibold text-[#422556]"
           >
             Reintentar
           </button>
@@ -815,7 +823,10 @@ export default function App() {
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-[#1d1822]/60" onClick={() => setDrawerOpen(false)} />
-          <div className="relative z-10 flex h-full w-72 flex-col bg-white p-4 shadow-2xl veso-fade-in veso-glass-light">
+          <div
+            className="relative z-10 flex h-full w-72 flex-col bg-white p-4 shadow-2xl veso-fade-in veso-glass-light"
+            style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top))' }}
+          >
             <div className="flex items-center justify-between border-b border-[#e5dce9] pb-3">
               <div className="flex items-center gap-2.5">
                 <img src={config.appIconUrl || '/pwa-192x192.png'} alt={config.appName} className="h-9 w-9 rounded-full object-cover" />
@@ -893,7 +904,10 @@ export default function App() {
       {/* Área principal */}
       <div className="lg:pl-64 max-w-full overflow-x-clip">
         {/* Encabezado compacto */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 backdrop-blur-md sm:px-6 max-w-full veso-glass-nav">
+        <header
+          className="sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 pb-0 backdrop-blur-md sm:px-6 max-w-full veso-glass-nav"
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -931,6 +945,7 @@ export default function App() {
             <InstallAppButton
               label="Crear icono"
               compact
+              labelClassName="hidden min-[390px]:inline"
               iconUrl={config.appIconUrl}
               appTitle={config.appName}
               autoOpen={autoOpenInstall}
@@ -1140,6 +1155,42 @@ export default function App() {
                     </div>
                   </section>
 
+                  {/* Punto 41 del Word: la doctora recortada, sin recuadro, sobre el fondo de la pagina */}
+                  {config.doctorPhotoUrl ? (
+                    <section className="relative mt-2 flex flex-col items-center gap-2 overflow-hidden rounded-3xl bg-[#f7f2e8] px-4 pt-4 sm:block sm:px-6 sm:pt-6">
+                      <div className="w-full sm:max-w-[58%] sm:pb-6">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">
+                          Conoce a tu doctora
+                        </p>
+                        <p className="mt-1 text-lg font-bold leading-tight text-[#412a56] sm:text-2xl">
+                          Dra. Verónica Solís Bowen
+                        </p>
+                        <p className="text-xs font-semibold text-[#d97b90] sm:text-sm">
+                          Dermatología · VESO Dermatología Integral
+                        </p>
+                        <p className="mt-2 max-w-md text-xs leading-relaxed text-[#1d1822]/70 sm:text-sm">
+                          Atención médica centrada en el bienestar integral de la piel, el cabello y las uñas.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const derm = specialties.find((sp) => /dermatolog/i.test(sp.name));
+                            if (derm) setModalSpecialty(derm);
+                          }}
+                          className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#412a56] px-4 text-xs font-bold text-white hover:bg-[#352147] cursor-pointer sm:w-auto sm:self-start"
+                        >
+                          <Award className="h-4 w-4 text-[#ffb5c0]" />
+                          Ver su tarjeta digital
+                        </button>
+                      </div>
+                      <img
+                        src={config.doctorPhotoUrl}
+                        alt="Dra. Verónica Solís Bowen"
+                        className="pointer-events-none h-56 w-auto max-w-[70%] shrink-0 object-contain object-bottom drop-shadow-sm sm:absolute sm:bottom-0 sm:right-6 sm:mx-0 sm:h-64 sm:max-w-none"
+                      />
+                    </section>
+                  ) : null}
+
                   {/* Plan activo del paciente */}
                   {myActivePlan && (
                     <section>
@@ -1251,7 +1302,7 @@ export default function App() {
                                   {spec.name}
                                 </p>
                                 <p className={`mt-1 font-semibold text-[#e290a5] ${idx === 0 ? 'text-sm' : 'text-xs'}`}>
-                                  {spec.doctorName}
+                                  {doctorNamesLabel(spec, '')}
                                 </p>
                                 <p className={`mt-1 text-[#1d1822]/65 ${idx === 0 ? 'text-xs sm:text-sm' : 'text-xs'}`}>
                                   {spec.scheduleHint}
@@ -1535,6 +1586,8 @@ export default function App() {
                     giftCards={giftCards}
                     allUsers={allUsers}
                     slotTick={slotTick}
+                    initialTab={reservationsFocus?.tab}
+                    initialPatientId={reservationsFocus?.patientId}
                     onRefreshData={() => loadProtectedData(user)}
                   />
                 )}
@@ -1546,6 +1599,10 @@ export default function App() {
                   logs={treatmentLogs}
                   patients={patientsList}
                   onRefresh={() => loadProtectedData(user)}
+                  onOpenReservations={(patientId, tab) => {
+                    setReservationsFocus({ patientId, tab });
+                    setActiveTab('reservas');
+                  }}
                 />
               )}
 
@@ -1621,57 +1678,74 @@ export default function App() {
         aria-label="Navegación inferior"
         className="fixed inset-x-0 bottom-0 z-40 grid w-full max-w-full grid-cols-5 items-center overflow-hidden border-t border-[#e5dce9] bg-white/95 px-1 pt-1.5 backdrop-blur-md pb-safe lg:left-64 lg:w-auto veso-glass-nav"
       >
+        {/* Punto 13 del Word: el cuadro morado sigue a la ventana donde se hace clic. */}
         <button
           type="button"
           onClick={() => navigate('veso')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'veso' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'veso' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'veso'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Home className="h-5 w-5 shrink-0" />
+          <Home className={`h-5 w-5 shrink-0 ${activeTab === 'veso' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">VESO</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('puntos')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'puntos' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'puntos' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'puntos'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Award className="h-5 w-5 shrink-0" />
+          <Award className={`h-5 w-5 shrink-0 ${activeTab === 'puntos' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Puntos</span>
         </button>
 
-        {/* EVENTOS remarcado con un cuadro morado */}
         <button
           type="button"
           onClick={() => navigate('eventos')}
-          className="mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl bg-[#412a56] px-1 text-[9.5px] sm:text-[10px] font-bold text-white shadow-md veso-neu-cta"
+          aria-current={activeTab === 'eventos' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'eventos'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
+          }`}
         >
-          <Calendar className="h-5 w-5 shrink-0 text-[#e290a5]" />
+          <Calendar className={`h-5 w-5 shrink-0 ${activeTab === 'eventos' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Eventos</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('membresias')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'membresias' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'membresias' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'membresias'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <CreditCard className="h-5 w-5 shrink-0" />
+          <CreditCard className={`h-5 w-5 shrink-0 ${activeTab === 'membresias' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Membresías</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('notificaciones')}
-          className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'notificaciones' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'notificaciones' ? 'page' : undefined}
+          className={`relative mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'notificaciones'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Bell className="h-5 w-5 shrink-0" />
+          <Bell className={`h-5 w-5 shrink-0 ${activeTab === 'notificaciones' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate px-0.5">Avisos</span>
           {unreadCount > 0 && (
             <span className="absolute right-2 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e290a5] px-1 text-[9px] font-bold text-[#412a56] tabular-nums">
@@ -1704,6 +1778,7 @@ export default function App() {
             <DigitalCardPreview
               specialty={modalSpecialty}
               appIconUrl={config.appIconUrl}
+              doctorPhotoUrl={config.doctorPhotoUrl || ''}
               canUpload={isManager}
               onUploadCardClick={() => {
                 setModalSpecialty(null);

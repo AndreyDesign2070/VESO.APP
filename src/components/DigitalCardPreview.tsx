@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { MessageCircle, Calendar, Share2, ImagePlus, CheckCircle2 } from 'lucide-react';
 import type { SpecialtyItem } from '../lib/types';
+import { specialtyDoctors } from '../lib/specialtyDoctors';
 
 interface DigitalCardPreviewProps {
   specialty: SpecialtyItem;
   appIconUrl: string;
+  doctorPhotoUrl?: string;
   onBookClick?: () => void;
   onUploadCardClick?: () => void;
   canUpload?: boolean;
@@ -12,6 +14,7 @@ interface DigitalCardPreviewProps {
 
 export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   specialty,
+  doctorPhotoUrl = '',
   onBookClick,
   onUploadCardClick,
   canUpload = false,
@@ -24,11 +27,10 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
     setImgFailed(false);
   }, [specialty.cardImageUrl]);
 
-  const doctorLabel = specialty.doctorName || specialty.name;
+  // Punto 11 del Word: hasta 3 doctores por especialidad.
+  const doctors = specialtyDoctors(specialty);
+  const doctorLabel = doctors[0]?.name || specialty.name;
   const shareText = `Tarjeta digital de ${doctorLabel} · ${specialty.name} — VESO Dermatología Integral`;
-  const waHref = specialty.doctorWhatsapp
-    ? `https://wa.me/${specialty.doctorWhatsapp}?text=${encodeURIComponent(shareText)}`
-    : '';
 
   const handleShareCardImage = async () => {
     if (!specialty.cardImageUrl || sharing) return;
@@ -92,8 +94,8 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
             Subir tarjeta de presentación digital
           </h3>
           <p className="mt-1.5 max-w-sm text-xs text-[#1d1822]/70">
-            {specialty.doctorName
-              ? `Aún no se ha cargado la tarjeta digital de ${specialty.doctorName} (${specialty.name}).`
+            {doctors.length
+              ? `Aún no se ha cargado la tarjeta digital de ${doctorLabel} (${specialty.name}).`
               : `Aún no se ha cargado la tarjeta digital para ${specialty.name}.`}
           </p>
           {canUpload && onUploadCardClick && (
@@ -132,13 +134,35 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
           />
         )}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e5dce9] p-4">
-          <div>
-            <p className="text-base font-bold text-[#412a56]">{doctorLabel}</p>
-            <p className="text-xs text-[#1d1822]/70">
-              {specialty.doctorTitle ? `${specialty.doctorTitle} · ` : ''}
-              {specialty.name}
-              {specialty.scheduleHint ? ` · ${specialty.scheduleHint}` : ''}
-            </p>
+          <div className="min-w-0">
+            {doctors.length > 0 ? (
+              <ul className="space-y-1">
+                {doctors.map((doc) => (
+                  <li key={doc.id} className="flex items-center gap-3">
+                    {doctorPhotoUrl ? (
+                      <img
+                        src={doctorPhotoUrl}
+                        alt={doc.name}
+                        className="h-12 w-12 shrink-0 rounded-full object-cover object-[50%_6%]"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : null}
+                    <div className="min-w-0">
+                    <p className="text-base font-bold leading-tight text-[#412a56]">{doc.name}</p>
+                    <p className="text-xs text-[#1d1822]/70">
+                      {doc.title ? `${doc.title} · ` : ''}
+                      {specialty.name}
+                    </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-base font-bold text-[#412a56]">{specialty.name}</p>
+            )}
+            {specialty.scheduleHint ? (
+              <p className="mt-1 text-xs text-[#1d1822]/70">{specialty.scheduleHint}</p>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -150,17 +174,20 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
               <Share2 className="h-4 w-4 text-[#ffb5c0]" />
               {sharing ? 'Preparando imagen…' : 'Compartir imagen WhatsApp'}
             </button>
-            {waHref && (
-              <a
-                href={waHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-4 py-2 text-xs font-bold text-[#412a56] hover:bg-[#e290a5]"
-              >
-                <MessageCircle className="h-4 w-4" />
-                WhatsApp Dr.
-              </a>
-            )}
+            {doctors
+              .filter((doc) => doc.whatsapp)
+              .map((doc) => (
+                <a
+                  key={doc.id}
+                  href={`https://wa.me/${doc.whatsapp}?text=${encodeURIComponent(shareText)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-4 py-2 text-xs font-bold text-[#412a56] hover:bg-[#e290a5]"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  {doctors.length > 1 ? `WhatsApp ${doc.name}` : 'WhatsApp Dr.'}
+                </a>
+              ))}
             {onBookClick && (
               <button
                 type="button"

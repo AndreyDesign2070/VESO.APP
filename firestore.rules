@@ -533,6 +533,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Catálogo de condiciones de la piel (editable desde la app).
+    // Lo mantienen Admin, Gerente y Doctores (rol Empleado); se lee sin sesión para que
+    // el formulario público de registro muestre la misma lista.
+    match /config/skinCatalog {
+      allow get: if true;
+      allow create, update: if isSignedIn()
+        && isOperational()
+        && incoming().conditions is list
+        && incoming().conditions.size() > 0
+        && incoming().conditions.size() <= 40;
+      allow delete: if false;
+    }
+
     match /config/drive {
       allow get: if isManager();
       allow create, update: if isSignedIn() && isManager() && isValidDriveConfig(incoming());

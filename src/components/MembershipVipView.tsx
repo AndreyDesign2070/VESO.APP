@@ -17,10 +17,17 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  HeartHandshake,
+  Crown,
+  Gem,
+  Star,
   ArrowLeft,
+  Trash2,
 } from 'lucide-react';
+import { VesoDesignImage } from './VesoDesignImage';
 import { apiRequest, clearETagCache } from '../lib/api';
 import { QrCanvas } from './QrCanvas';
+import { PaymentProofNotice } from './PaymentProofNotice';
 import { PasswordInput } from './PasswordInput';
 import type {
   CollaboratorPartner,
@@ -29,6 +36,7 @@ import type {
   PublicUser,
   SiteConfig,
 } from '../lib/types';
+import { canHaveFamiliarWallet, WALLET_FAMILIAR_BENEFITS } from '../lib/vesoWalletFamiliar';
 import {
   effectivePlanStatus,
   planBadgeLabel,
@@ -65,6 +73,15 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  // Punto 28: dos pestañas, primero se elige VESO Wallet o Planes VIP.
+  const [memberTab, setMemberTab] = useState<'wallet' | 'planes'>('wallet');
+  // Punto 37: VESO Wallet Familiar del personal de la empresa.
+  const [familiarBusy, setFamiliarBusy] = useState(false);
+  // Pedido de main: borrar una tarjeta VESO con confirmacion (Admin y Gerente).
+  const [deleteCardTarget, setDeleteCardTarget] = useState<GiftCardRecord | null>(null);
+  const myFamiliarCard = (giftCards || []).find(
+    (g) => g.ownerUserId === user?.id && g.familiar === true && !g.deletedAt && g.status === 'activa'
+  );
 
   // Solicitudes formales de Gift Card VESO
   const [requests, setRequests] = useState<GiftCardRequest[]>([]);
@@ -75,6 +92,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [reqAmountUsd, setReqAmountUsd] = useState<string>('');
   const [reqBank, setReqBank] = useState('');
   const [reqReceipt, setReqReceipt] = useState('');
+  const [reqOrderName, setReqOrderName] = useState('');
   const [reqConfirmPassword, setReqConfirmPassword] = useState('');
 
   // Planes y membresías (AURA / DERMALUX / ELIXIR)
@@ -84,7 +102,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [planAction, setPlanAction] = useState<{ id: string; action: 'desactivar' | 'anular' } | null>(null);
   const [planReason, setPlanReason] = useState('');
 
-  // Regalo temporal de 3 días (mismo sistema de puntos que VIP)
+  // Regalo temporal de 1 mes (mismo sistema de puntos que VIP)
   const [giftQuery, setGiftQuery] = useState('');
   const [giftResults, setGiftResults] = useState<Array<{ id: string; username: string; fullName: string }>>([]);
   const [giftSearching, setGiftSearching] = useState(false);
@@ -118,6 +136,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
   const isManager = Boolean(user && ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role));
   const isPatient = user?.role === 'paciente';
+  const isAdminUser = Boolean(user && ['superadmin', 'admin'].includes(user.role));
   const myVipCard = isPatient
     ? giftCards.find((g) => g.ownerUserId === user?.id && g.cardType === 'vip' && !g.deletedAt)
     : undefined;
@@ -251,6 +270,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     setReqAmountUsd('');
     setReqBank(bankOptions[0] || '');
     setReqReceipt('');
+    setReqOrderName('');
     setReqConfirmPassword('');
     setFeedback(null);
     setShowRequestModal(true);
@@ -264,6 +284,14 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setFeedback({ ok: false, text: 'Ingresa tu nombre completo, cédula válida y el valor en USD (mínimo $1).' });
       return;
     }
+    if (!reqReceipt.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el número de comprobante de la transferencia.' });
+      return;
+    }
+    if (!reqOrderName.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el nombre de la ordenanza (como aparece en la transferencia).' });
+      return;
+    }
     if (!reqConfirmPassword) {
       setFeedback({ ok: false, text: 'Confirma tu contraseña para enviar la solicitud.' });
       return;
@@ -272,7 +300,11 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     setFeedback(null);
     try {
       const requestType = myVipCard ? 'recarga' : 'nueva';
-      const composed = [reqBank ? `Banco: ${reqBank}` : '', reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '']
+      const composed = [
+        reqBank ? `Banco: ${reqBank}` : '',
+        reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
+        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
+      ]
         .filter(Boolean)
         .join(' · ');
       await apiRequest('/api/gift-card-requests', {
@@ -287,6 +319,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           giftCardId: myVipCard?.id,
           paymentBank: reqBank.trim(),
           paymentReceipt: reqReceipt.trim(),
+          paymentOrderName: reqOrderName.trim(),
           paymentNote: composed,
         }),
       });
@@ -300,13 +333,29 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setFeedback({
         ok: true,
         text: myVipCard
-          ? 'Solicitud de recarga enviada. Gerencia acreditará el saldo a tu Gift Card una vez verificado el pago.'
+          ? 'Solicitud de recarga enviada. Gerencia acreditará el saldo a tu VESO Wallet una vez verificado el pago.'
           : isFirstTime
-            ? 'Solicitud de Gift Card VESO enviada. Gerencia y administración la revisarán (+25 puntos de regalo al aprobarse por primera vez).'
-            : 'Solicitud de Gift Card VESO enviada correctamente.',
+            ? 'Solicitud de VESO Wallet enviada. Gerencia y administración la revisarán (+25 puntos de regalo al aprobarse por primera vez).'
+            : 'Solicitud de VESO Wallet enviada correctamente.',
       });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Solo Admin: borrar una solicitud (por ejemplo una de prueba).
+  const handleDeleteRequest = async (requestId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/gift-card-requests/${requestId}`, { method: 'DELETE' });
+      await loadRequests();
+      setFeedback({ ok: true, text: 'Solicitud eliminada.' });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo eliminar la solicitud.' });
     } finally {
       setBusy(false);
     }
@@ -331,8 +380,8 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         text:
           action === 'aprobar'
             ? wasGift
-              ? `Solicitud aprobada: Gift Card de regalo de 3 días emitida a nombre de ${resolved?.targetName || 'el destinatario'}.`
-              : 'Solicitud aprobada: Gift Card VESO emitida y puntos acreditados al paciente.'
+              ? `Solicitud aprobada: Gift Card de regalo de 1 mes emitida a nombre de ${resolved?.targetName || 'el destinatario'}.`
+              : 'Solicitud aprobada: VESO Wallet emitido y puntos acreditados al paciente.'
             : 'Solicitud rechazada y paciente notificado.',
       });
     } catch (err) {
@@ -399,12 +448,21 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setFeedback({ ok: false, text: 'Ingresa tu nombre completo y una cédula válida.' });
       return;
     }
+    if (!reqReceipt.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el número de comprobante de la transferencia.' });
+      return;
+    }
+    if (!reqOrderName.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el nombre de la ordenanza (como aparece en la transferencia).' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
       const composed = [
         reqBank ? `Banco: ${reqBank}` : '',
         reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
+        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
       ]
         .filter(Boolean)
         .join(' · ');
@@ -419,6 +477,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           planPrice: selectedPlan.price,
           paymentBank: reqBank.trim(),
           paymentReceipt: reqReceipt.trim(),
+          paymentOrderName: reqOrderName.trim(),
           paymentNote: composed,
         }),
       });
@@ -438,15 +497,45 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     }
   };
 
+  /**
+   * Punto 26: cada pago confirmado de un plan acumula su valor y sus puntos en la VESO Wallet
+   * del paciente. El monto y los puntos se configuran por plan (Configuración > Planes VIP).
+   * La clave de idempotencia evita acreditar dos veces el mismo pago.
+   */
+  const creditPlanToWallet = async (plan: PlanRecord, paymentDate: string) => {
+    const tiers = config.vipTiers || [];
+    const tier =
+      tiers.find((t) => t.id === plan.planId) ||
+      tiers.find((t) => String(t.name || '').trim().toUpperCase() === String(plan.planName || '').trim().toUpperCase());
+    const creditUsd = Math.max(0, Number(tier?.walletCreditUsd) || 0);
+    const creditPoints = Math.max(0, Math.round(Number(tier?.points) || 0));
+    if (creditUsd <= 0 && creditPoints <= 0) return;
+    const owned = giftCards.filter((c) => c.ownerUserId === plan.userId && !c.deletedAt && c.status === 'activa');
+    const wallet = owned.find((c) => c.cardType !== 'regalo_temporal') || owned[0];
+    if (!wallet) return;
+    await apiRequest(`/api/gift-cards/${wallet.id}/mutate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        balanceDelta: creditUsd,
+        pointsDelta: creditPoints,
+        note: `Plan ${plan.planName} · pago del ${paymentDate}`,
+        idempotencyKey: `plan-${plan.id}-${paymentDate}`,
+      }),
+    }).catch(() => undefined);
+  };
+
   const handleConfirmPlan = async (plan: PlanRecord) => {
     if (!isOperational || busy) return;
     setBusy(true);
     setFeedback(null);
     try {
+      const confirmDate = planTodayISO();
       await apiRequest(`/api/plan-registry/${plan.id}/confirm`, {
         method: 'POST',
-        body: JSON.stringify({ paymentDate: planTodayISO() }),
+        body: JSON.stringify({ paymentDate: confirmDate }),
       });
+      // Punto 26: el pago confirmado acumula valor y puntos del plan en la VESO Wallet.
+      await creditPlanToWallet(plan, confirmDate);
       onRefreshData();
       setFeedback({ ok: true, text: `Pago confirmado: ${plan.fullName} ya tiene el ${planBadgeLabel(plan.planName)} activo.` });
     } catch (err) {
@@ -469,6 +558,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         method: 'POST',
         body: JSON.stringify({ action, ...extra }),
       });
+      // Punto 26: una reactivación con fecha de pago nueva también acumula en la VESO Wallet.
+      if (action === 'reactivar' && extra.paymentDate && extra.paymentDate !== plan.paymentDate) {
+        await creditPlanToWallet(plan, extra.paymentDate);
+      }
       setPlanAction(null);
       setPlanReason('');
       onRefreshData();
@@ -523,7 +616,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
   const handleSendTempGift = async () => {
     if (!user) return onRequireLogin();
-    if (!giftTargetId || busy) return;
+    if (busy) return;
+    // Antes, si no habia persona elegida, el boton no hacia nada y no avisaba.
+    if (!giftTargetId) {
+      setFeedback({ ok: false, text: 'Primero busca y elige a la persona que recibe la Gift Card.' });
+      return;
+    }
     const amount = Number(giftBalance) || 0;
     if (!isManager && amount <= 0) {
       setFeedback({ ok: false, text: 'Ingresa el valor en USD previamente cancelado para regalar la Gift Card.' });
@@ -570,18 +668,25 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         onRefreshData();
         setFeedback({
           ok: true,
-          text: `Solicitud de regalo enviada para ${target?.fullName || 'tu contacto'}. El personal confirmará el pago y la Gift Card de 3 días se emitirá a su nombre.`,
+          text: `Solicitud de regalo enviada para ${target?.fullName || 'tu contacto'}. El personal confirmará el pago y la Gift Card de 1 mes se emitirá a su nombre.`,
         });
         return;
       }
+      const targetName = giftResults.find((u) => u.id === giftTargetId)?.fullName || 'Paciente VESO';
       await apiRequest('/api/gift-cards', {
         method: 'POST',
         body: JSON.stringify({
           ownerUserId: giftTargetId,
+          // Antes no se mandaba el nombre: la tarjeta salia como "Paciente VESO".
+          ownerName: targetName,
           cardType: 'regalo_temporal',
           balanceUsd: amount,
           points: Math.max(0, issuePoints),
           startDate: giftStartDate || undefined,
+          // El aviso del beneficiario muestra quien regala y su dedicatoria tambien
+          // cuando la tarjeta la emite el personal desde el panel.
+          giftFromName: user.fullName,
+          giftMessage: rawNote,
           note: `${rawNote}${paymentParts.length ? ` · ${paymentParts.join(' · ')}` : ''}`,
         }),
       });
@@ -594,11 +699,58 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setGiftNote('');
       clearETagCache('/api/gift-cards');
       onRefreshData();
-      setFeedback({ ok: true, text: `Gift Card temporal enviada de parte de ${user.fullName} (válida por 3 días).` });
+      setFeedback({ ok: true, text: `Gift Card temporal enviada de parte de ${user.fullName} (válida por 1 mes).` });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar el regalo.' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDeleteCard = async () => {
+    if (!deleteCardTarget || busy) return;
+    const target = deleteCardTarget;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/gift-cards/${target.id}`, { method: 'DELETE' });
+      clearETagCache('/api/gift-cards');
+      setDeleteCardTarget(null);
+      onRefreshData();
+      setFeedback({
+        ok: true,
+        text: `Tarjeta ${target.code} borrada: se eliminaron el saldo, los puntos y el historial de movimientos.`,
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo borrar la tarjeta.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestFamiliar = async () => {
+    if (familiarBusy || !user) return;
+    setFamiliarBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest('/api/gift-card-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          requestType: 'familiar',
+          amountUsd: 10,
+          fullName: user.fullName,
+          note: 'VESO Wallet Familiar',
+        }),
+      });
+      await loadRequests();
+      setFeedback({
+        ok: true,
+        text: 'Solicitud de VESO Wallet Familiar enviada. Gerencia o administración la revisará.',
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
+    } finally {
+      setFamiliarBusy(false);
     }
   };
 
@@ -619,7 +771,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       });
       clearETagCache('/api/gift-cards');
       onRefreshData();
-      setFeedback({ ok: true, text: 'Gift Card VIP emitida y activada correctamente.' });
+      setFeedback({ ok: true, text: 'VESO Wallet emitido y activado correctamente.' });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo emitir la tarjeta.' });
     } finally {
@@ -641,7 +793,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       });
       clearETagCache('/api/gift-cards');
       onRefreshData();
-      setFeedback({ ok: true, text: 'Gift Card actualizada correctamente.' });
+      setFeedback({ ok: true, text: 'Tarjeta actualizada correctamente.' });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo actualizar la tarjeta.' });
     } finally {
@@ -652,7 +804,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const renderGiftCardDetail = (card: GiftCardRecord) => {
     const owner = userById.get(card.ownerUserId);
     const cedula = owner?.nationalId || owner?.formResponses?.cedula || '';
-    const cardImage = card.imageUrl || config.giftCardImageUrl;
+    // Punto 42: el diseno propio de la VESO Wallet manda; la gift card conserva el suyo.
+    const cardImage =
+      card.imageUrl ||
+      (card.cardType === 'regalo_temporal'
+        ? config.giftCardImageUrl
+        : config.walletCardImageUrl || config.giftCardImageUrl);
 
     return (
       <div key={card.id} className="overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white shadow-sm veso-bento-card">
@@ -660,11 +817,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         <div className="relative overflow-hidden bg-[#412a56] p-5 text-white veso-mesh-card">
           {cardImage && (
             <>
-              <img
+              <VesoDesignImage
                 src={cardImage}
-                alt="Gift Card VESO"
+                alt="VESO Wallet"
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover veso-parallax-bg"
-                referrerPolicy="no-referrer"
               />
               <div className="pointer-events-none absolute inset-0 bg-[#412a56]/62" />
             </>
@@ -672,7 +828,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           <div className="relative flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[#ffb5c0]">
-                {card.cardType === 'regalo_temporal' ? 'GIFT CARD TEMPORAL (3 DÍAS)' : 'GIFT CARD VESO'}
+                {card.cardType === 'regalo_temporal' ? 'GIFT CARD TEMPORAL (1 MES)' : 'VESO WALLET'}
               </p>
               <h4 className="mt-1 text-lg font-bold">{card.ownerName}</h4>
               {cedula && <p className="text-[11px] text-white/80">CI: {cedula}</p>}
@@ -800,6 +956,24 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   <Ban className="h-3.5 w-3.5" />
                   Anular
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleMutateCard(card.id, 'estado', { status: 'vencida' })}
+                  title="Marcar la tarjeta como vencida"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#e6dccb] px-3 text-xs font-semibold text-[#3e2b56] cursor-pointer"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Marcar vencida
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteCardTarget(card)}
+                  title="Borrar tarjeta definitivamente"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-red-300 bg-white px-3 text-xs font-semibold text-red-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Borrar
+                </button>
               </div>
             </div>
           )}
@@ -850,12 +1024,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#412a56]">
-            {isManager ? 'Administración de Gift Cards VESO' : 'Gift Card VESO y Membresía VIP'}
+            {isManager ? 'Administración de VESO Wallet y Gift Cards' : 'VESO Wallet y Membresía VIP'}
           </h2>
           <p className="mt-1 text-sm text-[#1d1822]/75">
             {isManager
-              ? `Panel exclusivo para Empleado, Gerente y Administración: aprueba solicitudes, emite tarjetas, recarga/descuenta saldo, ajusta puntos y suspende o anula Gift Cards.${config.vipMonthlyPrice > 0 ? ` Valor mensual VIP: $${config.vipMonthlyPrice} USD.` : ''}`
-              : 'La Gift Card VESO es exclusiva de nuestra clínica e independiente de los colaboradores aliados.'}
+              ? `Panel exclusivo para Empleado, Gerente y Administración: aprueba solicitudes, emite tarjetas, recarga/descuenta saldo, ajusta puntos y suspende o anula VESO Wallets y Gift Cards.${config.vipMonthlyPrice > 0 ? ` Valor mensual VIP: $${config.vipMonthlyPrice} USD.` : ''}`
+              : 'El VESO Wallet es exclusivo de nuestra clínica e independiente de los colaboradores aliados.'}
           </p>
         </div>
         {isManager && (
@@ -865,14 +1039,36 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         )}
       </div>
 
-      {isManager && (
+      {/* Punto 28: dos pestañas, VESO Wallet y Planes VIP */}
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-[#e5dce9] bg-white p-1.5">
+        {([
+          { id: 'wallet' as const, label: 'VESO Wallet', hint: 'Saldo, puntos y Gift Cards' },
+          { id: 'planes' as const, label: 'Planes VIP', hint: 'ESSENTIAL · GOLD · BLACK' },
+        ]).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setMemberTab(t.id)}
+            className={`flex-1 min-h-[46px] rounded-xl px-3 py-1.5 text-left transition-colors cursor-pointer ${
+              memberTab === t.id ? 'bg-[#412a56] text-white' : 'bg-[#fff0f3] text-[#412a56] hover:bg-[#ffe4ea]'
+            }`}
+          >
+            <span className="block text-sm font-bold">{t.label}</span>
+            <span className={`block text-[11px] ${memberTab === t.id ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
+              {t.hint}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {memberTab === 'wallet' && isManager && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
           <div className="rounded-3xl border border-[#ffb5c0] bg-[#fff0f3] p-4 veso-bento-card">
             <p className="text-[11px] font-bold text-[#412a56]/75">Solicitudes pendientes</p>
             <p className="mt-1 text-2xl font-bold text-[#412a56] tabular-nums">{pendingRequests.length}</p>
           </div>
           <div className="rounded-3xl border border-[#e5dce9] bg-white p-4 veso-bento-card">
-            <p className="text-[11px] font-bold text-[#412a56]/75">Gift Cards activas</p>
+            <p className="text-[11px] font-bold text-[#412a56]/75">Wallets y Gift Cards activas</p>
             <p className="mt-1 text-2xl font-bold text-[#412a56] tabular-nums">{managerSummary.activeCount}</p>
           </div>
           <div className="col-span-2 rounded-3xl bg-[#412a56] p-4 text-white sm:col-span-1 veso-mesh-card veso-bento-card">
@@ -899,29 +1095,94 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
+      {feedback?.ok && isPatient && (
+        <PaymentProofNotice whatsapp={config.contactWhatsapp} />
+      )}
+
+      {/* Punto 41 del Word: la doctora en Membresías, con la tarjeta VESO flotando a su lado */}
+      {memberTab === 'planes' && config.doctorPhotoUrl ? (
+        <div className="relative overflow-hidden rounded-3xl bg-[#f7f2e8] px-5 pt-5 sm:flex sm:items-end sm:gap-4">
+          <div className="relative z-10 pb-4 sm:max-w-[62%] sm:pb-6">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">Membresía VESO</p>
+            <p className="mt-1 text-xl font-bold leading-tight text-[#412a56] sm:text-2xl">
+              Elige tu plan con la Dra. Verónica Solís Bowen
+            </p>
+            <p className="mt-2 max-w-md text-xs leading-relaxed text-[#1d1822]/70 sm:text-sm">
+              Essential, Gold y Black: los mismos beneficios de siempre, con el descuento de cada nivel.
+            </p>
+          </div>
+          <div className="flex w-full items-end justify-center gap-4 sm:w-auto sm:shrink-0 sm:gap-5">
+            <div className="mb-10 w-24 shrink-0 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:mb-14 sm:w-28">
+              <p className="text-[8px] font-bold uppercase tracking-wider text-[#ffb5c0]">VESO Wallet</p>
+              <p className="mt-1 text-[10px] font-bold">Membresía</p>
+              <div className="mt-1 h-1.5 w-6 rounded bg-[#ffb5c0]/70" />
+            </div>
+            <img
+              src={config.doctorPhotoUrl}
+              alt="Dra. Verónica Solís Bowen"
+              className="h-44 w-auto shrink-0 object-contain object-bottom sm:h-52"
+            />
+          </div>
+        </div>
+      ) : null}
+
       {/* Planes VIP (AURA / DERMALUX / ELIXIR): el paciente los solicita desde aquí */}
-      {(config.vipTiers || []).length > 0 && (
+      {memberTab === 'planes' && (config.vipTiers || []).length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
           {(config.vipTiers || []).map((tier, idx) => {
             const myPlan = myPlans.find(
               (p) => p.planId === tier.id && ['pendiente', 'activo'].includes(effectivePlanStatus(p))
             );
             const dark = idx === 2;
-            const cardClass = `rounded-3xl border p-4 veso-bento-card ${
-              dark ? 'border-[#412a56] bg-[#412a56] text-white veso-mesh-card' : 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
-            }`;
+            // Acabado metalico por plan: plateado (Essential), dorado (Gold) y negro (Black).
+            const metalClass =
+              [
+                'border-[#c6ccd6] bg-gradient-to-br from-[#f7f8fa] via-[#dfe3e9] to-[#b7bec8] text-[#241f2a]',
+                'border-[#d7b968] bg-gradient-to-br from-[#fcf2cc] via-[#e9ce87] to-[#c6a04b] text-[#3a2a08]',
+                'border-[#4a4152] bg-gradient-to-br from-[#3b3442] via-[#221d27] to-[#0b0910] text-white',
+              ][Math.min(idx, 2)] || 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]';
+            const cardClass = `relative overflow-hidden rounded-3xl border p-4 veso-bento-card ${metalClass}`;
+            // Punto 42: diseno propio del plan, si se subio en Configuracion.
+            const planImage = [config.planEssentialImageUrl, config.planGoldImageUrl, config.planBlackImageUrl][idx] || '';
             const body = (
               <>
+                <VesoDesignImage
+                  src={planImage}
+                  alt={`Diseno ${tier.name}`}
+                  className="mb-2 h-24 w-full rounded-2xl object-cover"
+                />
                 <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
                   Plan VIP
                 </p>
-                <h3 className="mt-0.5 text-lg font-bold">{tier.name}</h3>
+                <h3 className="mt-0.5 flex items-center gap-1.5 text-lg font-bold">
+                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${dark ? 'bg-white/15 text-[#e290a5]' : 'bg-[#e290a5]/20 text-[#3e2b56]'}`}>
+                    {idx === 2 ? <Crown className="h-4 w-4" /> : idx === 1 ? <Gem className="h-4 w-4" /> : <Star className="h-4 w-4" />}
+                  </span>
+                  {tier.name}
+                </h3>
                 <p className="mt-1 text-2xl font-bold tabular-nums">
                   ${Number(tier.monthlyPrice || 0).toFixed(2)}{' '}
                   <span className={`text-xs font-medium ${dark ? 'text-white/75' : 'text-[#412a56]/70'}`}>/ mes</span>
                 </p>
                 {tier.description && (
                   <p className={`mt-1.5 text-xs ${dark ? 'text-white/80' : 'text-[#1d1822]/75'}`}>{tier.description}</p>
+                )}
+                {(Number(tier.walletCreditUsd) > 0 || Number(tier.points) > 0) && (
+                  <p
+                    className={`mt-2 inline-flex flex-wrap items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                      dark ? 'bg-white/12 text-[#ffb5c0]' : 'bg-white text-[#412a56]'
+                    }`}
+                  >
+                    <span>Acumula en tu VESO Wallet:</span>
+                    {Number(tier.walletCreditUsd) > 0 && <strong>${Number(tier.walletCreditUsd).toFixed(2)}</strong>}
+                    {Number(tier.points) > 0 && (
+                      <strong>
+                        {Number(tier.walletCreditUsd) > 0 ? '+' : ''}
+                        {Math.round(Number(tier.points))} pts
+                      </strong>
+                    )}
+                    <span>por pago</span>
+                  </p>
                 )}
                 {myPlan ? (
                   <span
@@ -969,19 +1230,65 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
-      {/* Sección exclusiva Gift Card VESO para pacientes */}
-      {isPatient && (
+      {/* Punto 37: VESO Wallet Familiar para el personal de la empresa */}
+      {memberTab === 'wallet' && user && canHaveFamiliarWallet(user.role) && (
+        <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#e290a5]">Exclusiva del personal VESO</p>
+              <h3 className="mt-1 flex items-center gap-2 text-lg font-bold text-[#412a56]">
+                <HeartHandshake className="h-5 w-5 text-[#e290a5]" />
+                VESO Wallet Familiar
+              </h3>
+              <p className="mt-1 text-xs text-[#1d1822]/70">
+                Funciona igual que tu VESO Wallet (saldo, puntos y recargas), con estos beneficios ya incluidos:
+              </p>
+            </div>
+            {myFamiliarCard && (
+              <span className="rounded-xl bg-[#412a56] px-3 py-1.5 text-xs font-bold text-white">
+                Activa · {myFamiliarCard.code}
+              </span>
+            )}
+          </div>
+          <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+            {WALLET_FAMILIAR_BENEFITS.map((b) => (
+              <li key={b} className="flex items-start gap-2 text-sm text-[#1d1822]/85">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#e290a5]" />
+                <span>{b}</span>
+              </li>
+            ))}
+          </ul>
+          {myFamiliarCard ? (
+            <p className="mt-3 text-xs font-semibold text-[#412a56] tabular-nums">
+              Saldo: ${myFamiliarCard.balanceUsd.toFixed(2)} · Puntos: {myFamiliarCard.points}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRequestFamiliar}
+              disabled={familiarBusy}
+              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#412a56] px-5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+            >
+              <HeartHandshake className="h-4 w-4" />
+              {familiarBusy ? 'Enviando…' : 'Solicitar VESO Wallet Familiar'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Sección exclusiva VESO Wallet para pacientes */}
+      {memberTab === 'wallet' && isPatient && (
         <div className="overflow-hidden rounded-3xl bg-[#412a56] p-6 text-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-xl">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#ffb5c0]">Gift Card oficial VESO</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#ffb5c0]">VESO Wallet</p>
               <h3 className="mt-1 text-xl font-bold">
-                {myVipCard ? 'Recarga tu Gift Card VIP' : 'Solicita tu Gift Card digital'}
+                {myVipCard ? 'Recarga tu VESO Wallet' : 'Solicita tu VESO Wallet'}
               </h3>
               <p className="mt-1.5 text-sm text-white/85">
                 {myVipCard
-                  ? `Tu cuenta ya tiene la Gift Card ${myVipCard.code} (1 tarjeta VIP por cuenta). Solicita una recarga cuando lo necesites.`
-                  : 'Recargable con código QR para tus tratamientos en VESO Dermatología Integral. Solo 1 Gift Card VIP por cuenta.'}
+                  ? `Tu cuenta ya tiene el VESO Wallet ${myVipCard.code} (1 por cuenta). Solicita una recarga cuando lo necesites.`
+                  : 'Recargable con código QR para tus tratamientos en VESO Dermatología Integral. Solo 1 VESO Wallet por cuenta.'}
               </p>
               {!myVipCard && isFirstTime && (
                 <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#ffb5c0]/20 px-3.5 py-2 text-xs font-bold text-[#ffb5c0]">
@@ -997,19 +1304,19 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-5 text-sm font-bold text-[#412a56] hover:bg-[#e290a5] cursor-pointer"
             >
               <CreditCard className="h-4 w-4" />
-              {myVipCard ? 'Recargar Gift Card' : 'Pedir Gift Card'}
+              {myVipCard ? 'Recargar VESO Wallet' : 'Pedir VESO Wallet'}
             </button>
           </div>
         </div>
       )}
 
       {/* Solicitudes pendientes para Gerente / Admin / SuperAdmin */}
-      {isManager && (
+      {memberTab === 'wallet' && isManager && (
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
               <Clock className="h-5 w-5 text-[#e290a5]" />
-              Solicitudes de Gift Card VESO ({pendingRequests.length} pendientes)
+              Solicitudes de VESO Wallet ({pendingRequests.length} pendientes)
             </h3>
           </div>
           {requests.length === 0 ? (
@@ -1032,7 +1339,13 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                               : 'bg-[#412a56] text-white'
                         }`}
                       >
-                        {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
+                        {r.requestType === 'recarga'
+                          ? 'RECARGA'
+                          : r.requestType === 'regalo'
+                            ? 'REGALO'
+                            : r.requestType === 'familiar'
+                              ? 'WALLET FAMILIAR'
+                              : 'PEDIDO'}
                       </span>
                       <span className="text-xs text-[#1d1822]/65">@{r.requesterUsername} · CI {r.nationalId}</span>
                       {r.isFirstTime && r.bonusPoints > 0 && (
@@ -1068,6 +1381,18 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           <X className="h-3.5 w-3.5" />
                           Rechazar
                         </button>
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteRequest(r.id)}
+                            title="Eliminar solicitud"
+                            aria-label="Eliminar solicitud"
+                            className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#e5dce9] bg-white text-[#412a56] hover:bg-[#fdf4f6] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
                     ) : (
                       <span
@@ -1089,7 +1414,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Registro de planes (personal operativo) */}
-      {isOperational && (
+      {memberTab === 'planes' && isOperational && (
         <div className="space-y-3 rounded-3xl border border-[#e5dce9] bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
@@ -1307,9 +1632,9 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Historial de solicitudes propias y regalos para el paciente (con etiquetas PEDIDO / RECARGA / REGALO) */}
-      {isPatient && (requests.length > 0 || myGiftMovements.length > 0) && (
+      {memberTab === 'wallet' && isPatient && (requests.length > 0 || myGiftMovements.length > 0) && (
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-3">
-          <h3 className="text-base font-bold text-[#412a56]">Mis solicitudes y movimientos de Gift Card</h3>
+          <h3 className="text-base font-bold text-[#412a56]">Mis solicitudes y movimientos de VESO Wallet</h3>
           <div className="divide-y divide-[#e5dce9]">
             {requests.map((r) => (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
@@ -1322,7 +1647,13 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           : 'bg-[#412a56] text-white'
                       }`}
                     >
-                      {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
+                      {r.requestType === 'recarga'
+                        ? 'RECARGA'
+                        : r.requestType === 'regalo'
+                          ? 'REGALO'
+                          : r.requestType === 'familiar'
+                            ? 'WALLET FAMILIAR'
+                            : 'PEDIDO'}
                     </span>
                     <p className="font-bold text-[#412a56] tabular-nums">
                       ${r.amountUsd.toFixed(2)} USD · CI {r.nationalId}
@@ -1384,22 +1715,22 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Gift Cards Digitales */}
-      {user && (
+      {memberTab === 'wallet' && user && (
         <div className="space-y-4">
           <h3 className="text-base font-bold text-[#412a56]">
-            {isManager ? 'Gift Cards emitidas y control' : 'Mi Gift Card digital'}
+            {isManager ? 'VESO Wallets y Gift Cards emitidas' : 'Mi VESO Wallet'}
           </h3>
 
           {giftCards.length === 0 ? (
             <div className="rounded-3xl border border-[#e5dce9] bg-[#f6f3f8] p-6 text-center">
               <CreditCard className="mx-auto h-8 w-8 text-[#412a56]" />
               <p className="mt-2 text-sm font-semibold text-[#412a56]">
-                {isManager ? 'Aún no se han emitido Gift Cards' : 'Aún no tienes Gift Cards activas'}
+                {isManager ? 'Aún no se han emitido tarjetas' : 'Aún no tienes un VESO Wallet activo'}
               </p>
               <p className="mt-1 text-xs text-[#1d1822]/70">
                 {isManager
-                  ? 'Aprueba una solicitud pendiente o emite una Gift Card VIP desde el panel inferior.'
-                  : 'Usa el botón "Pedir Gift Card" para solicitar tu tarjeta digital con código QR.'}
+                  ? 'Aprueba una solicitud pendiente o emite un VESO Wallet desde el panel inferior.'
+                  : 'Usa el botón "Pedir VESO Wallet" para solicitar tu tarjeta digital con código QR.'}
               </p>
             </div>
           ) : isManager ? (
@@ -1525,14 +1856,14 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Emitir Gift Card (Admin/Gerente) o Regalar temporal (Paciente) */}
-      {(isManager || isPatient) && (
+      {memberTab === 'wallet' && (isManager || isPatient) && (
         <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-5">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
             <Gift className="h-5 w-5 text-[#e290a5]" />
-            {isManager ? 'Emitir Gift Card VESO o temporal (3 días)' : 'Regalar Gift Card temporal (3 días)'}
+            {isManager ? 'Emitir VESO Wallet o Gift Card (1 mes)' : 'Regalar Gift Card (1 mes)'}
           </h3>
           <p className="mt-1 text-xs text-[#1d1822]/75">
-            Busca a un usuario registrado en VESO Integral para emitirle o enviarle una Gift Card digital.
+            Busca a un usuario registrado en VESO Integral para emitirle un VESO Wallet o enviarle una Gift Card.
           </p>
 
           <div className="mt-4 flex gap-2">
@@ -1658,7 +1989,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   />
                 </div>
                 <div className="flex flex-col justify-center rounded-xl border border-[#ffb5c0] bg-[#fff0f3] px-3 py-2 text-xs text-[#412a56]">
-                  <span className="font-bold">Vence automáticamente (+3 días):</span>
+                  <span className="font-bold">Vence automáticamente (+1 mes):</span>
                   <span className="tabular-nums">
                     {(() => {
                       if (!giftStartDate) return '—';
@@ -1701,9 +2032,9 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
               <p className="rounded-xl bg-[#fff0f3] px-3 py-2 text-[11px] font-semibold text-[#412a56]">
                 {isManager ? (
-                  <>Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>3 días</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                  <>Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>1 mes</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
                 ) : (
-                  <>Regalo temporal: máximo <strong>$50 USD</strong> y vigencia de <strong>3 días</strong>. Al enviar, el personal confirma tu pago y la Gift Card se emite a nombre de la persona que elijas, con el mensaje <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                  <>Regalo temporal: máximo <strong>$50 USD</strong> y vigencia de <strong>1 mes</strong>. Al enviar, el personal confirma tu pago y la Gift Card se emite a nombre de la persona que elijas, con el mensaje <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
                 )}
               </p>
               <div className="flex flex-wrap gap-2">
@@ -1714,7 +2045,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-4 text-sm font-bold text-[#412a56] cursor-pointer"
                 >
                   <Gift className="h-4 w-4" />
-                  Regalar temporal (3 días)
+                  Regalar temporal (1 mes)
                 </button>
                 {isManager && (
                   <button
@@ -1724,7 +2055,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#412a56] px-4 text-sm font-semibold text-white cursor-pointer"
                   >
                     <Plus className="h-4 w-4 text-[#ffb5c0]" />
-                    Emitir Gift Card VESO
+                    Emitir VESO Wallet
                   </button>
                 )}
               </div>
@@ -1734,12 +2065,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Aliados colaboradores VIP (resumen rápido) */}
-      {collaborators.length > 0 && (
+      {memberTab === 'wallet' && collaborators.length > 0 && (
         <div className="space-y-3 border-t border-[#e5dce9] pt-4">
           <div>
             <h3 className="text-base font-bold text-[#412a56]">Aliados colaboradores VIP</h3>
             <p className="text-xs text-[#1d1822]/70">
-              Beneficios adicionales con aliados externos (independientes de la solicitud de Gift Card VESO).
+              Beneficios adicionales con aliados externos (independientes de la solicitud de VESO Wallet).
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1818,7 +2149,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
-      {/* Modal para paciente: Pedir / Recargar Gift Card VESO */}
+      {/* Modal para paciente: Pedir / Recargar VESO Wallet */}
       {showRequestModal && isPatient && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#1d1822]/60 p-4 sm:items-center"
@@ -1832,10 +2163,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#ffb5c0]">
-                  {selectedPlan ? 'Plan mensual VESO' : 'Gift Card oficial VESO'}
+                  {selectedPlan ? 'Plan mensual VESO' : 'VESO Wallet'}
                 </p>
                 <h3 className="text-lg font-bold text-[#412a56]">
-                  {selectedPlan ? `Solicitar ${planBadgeLabel(selectedPlan.name)}` : myVipCard ? 'Recargar Gift Card' : 'Pedir Gift Card'}
+                  {selectedPlan ? `Solicitar ${planBadgeLabel(selectedPlan.name)}` : myVipCard ? 'Recargar VESO Wallet' : 'Pedir VESO Wallet'}
                 </h3>
               </div>
               <button
@@ -1961,6 +2292,21 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               </div>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">Nombre de la ordenanza *</label>
+              <input
+                type="text"
+                required
+                value={reqOrderName}
+                onChange={(e) => setReqOrderName(e.target.value)}
+                placeholder="Como aparece en la transferencia"
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm focus:border-[#412a56] focus:outline-none"
+              />
+              <p className="mt-1 text-[10px] text-[#1d1822]/60">
+                Es el nombre de quien hizo la transferencia. Nos sirve para controlar tu pago.
+              </p>
+            </div>
+
             {!selectedPlan && (
             <div>
               <label className="block text-xs font-semibold text-[#412a56]">Confirmar contraseña *</label>
@@ -1992,6 +2338,37 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {deleteCardTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6">
+            <h3 className="text-lg font-bold text-[#412a56]">
+              ¿Borrar la tarjeta {deleteCardTarget.code}?
+            </h3>
+            <p className="mt-2 text-sm text-[#1d1822]/80">
+              Se borran el saldo (${deleteCardTarget.balanceUsd.toFixed(2)}), los {deleteCardTarget.points} puntos y todo
+              el historial de movimientos de {deleteCardTarget.ownerName}. Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCardTarget(null)}
+                className="min-h-[40px] rounded-xl border border-[#e5dce9] px-4 text-sm font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteCard}
+                disabled={busy}
+                className="min-h-[40px] rounded-xl bg-red-600 px-4 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                Borrar definitivamente
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

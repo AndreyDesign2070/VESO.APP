@@ -162,7 +162,8 @@ export async function uploadMediaFile(
     | 'event'
     | 'multimedia_foto'
     | 'multimedia_video'
-    | 'multimedia_documento',
+    | 'multimedia_documento'
+    | 'galeria',
   visibility: 'public' | 'private' = 'public',
   label?: string
 ): Promise<{ id: string; url: string; width: number; height: number; sizeBytes?: number }> {

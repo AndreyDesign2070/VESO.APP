@@ -45,12 +45,14 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
       'Autorizo a VESO Dermatología Integral a tratar mis datos personales y de salud de forma confidencial.',
     vipMonthlyPrice: 0,
     vipTiers: [
-      { id: 'tier_aura', name: 'AURA', monthlyPrice: 0 },
-      { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0 },
-      { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0 },
+      { id: 'tier_essential', name: 'ESSENTIAL', monthlyPrice: 50, description: '10 % DESCUENTO', walletCreditUsd: 0, points: 0 },
+      { id: 'tier_gold', name: 'GOLD', monthlyPrice: 100, description: '15 % DESCUENTO', walletCreditUsd: 0, points: 0 },
+      { id: 'tier_black', name: 'BLACK', monthlyPrice: 150, description: '25 % DESCUENTO', walletCreditUsd: 0, points: 0 },
     ],
     vipBenefitsSummary: [],
     giftCardImageUrl: '',
+    mascotImageUrl: 'https://lh3.googleusercontent.com/d/1b0hmQuvVf4pYk0t80wUjNUBxSgLy-U-8=w1200',
+    doctorPhotoUrl: 'https://lh3.googleusercontent.com/d/1R4Gb7mypVOuB2k1fAh6qgK8cd4BfHGRb=w1200',
     driveOwnerEmail: 'vesodermat.app@gmail.com',
     driveScriptUrl: '',
     driveLastSyncAt: null,
@@ -135,3 +137,34 @@ export const DEFAULT_NOTIFICATION_PRESETS: Array<{
     category: 'meta',
   },
 ];
+
+/**
+ * Planes VIP vigentes: Essential, Gold y Black.
+ * Los planes anteriores (Aura, Dermalux y Elixir) se retiraron: al leer la configuración
+ * guardada se migran al plan nuevo que ocupa su lugar, conservando precio, descripción,
+ * saldo y puntos, para que no quede ningún nombre viejo a la vista.
+ */
+export const VESO_VIP_TIERS = [
+  { id: 'tier_essential', name: 'ESSENTIAL' },
+  { id: 'tier_gold', name: 'GOLD' },
+  { id: 'tier_black', name: 'BLACK' },
+];
+
+const LEGACY_VIP_TIER_IDS = ['tier_aura', 'tier_dermalux', 'tier_elixir'];
+const LEGACY_VIP_TIER_NAMES = ['aura', 'dermalux', 'elixir'];
+
+export function migrateVipTiers(
+  tiers?: SiteConfig['vipTiers'],
+): SiteConfig['vipTiers'] {
+  if (!Array.isArray(tiers) || tiers.length === 0) return tiers;
+  return tiers.map((tier, index) => {
+    if (!tier) return tier;
+    const id = String(tier.id || '');
+    const name = String(tier.name || '').trim().toLowerCase();
+    const byId = LEGACY_VIP_TIER_IDS.indexOf(id);
+    const legacyIndex = byId >= 0 ? byId : LEGACY_VIP_TIER_NAMES.indexOf(name);
+    if (legacyIndex < 0) return tier;
+    const target = VESO_VIP_TIERS[legacyIndex] || VESO_VIP_TIERS[index] || VESO_VIP_TIERS[0];
+    return { ...tier, id: target.id, name: target.name };
+  });
+}

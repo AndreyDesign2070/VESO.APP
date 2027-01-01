@@ -15,7 +15,7 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#412a56" />
+    <meta name="theme-color" content="#3e2b56" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -23,15 +23,11 @@
     <link rel="manifest" href="/manifest.webmanifest" id="veso-manifest-link" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" id="veso-apple-icon" />
     <link rel="icon" type="image/png" href="/pwa-192x192.png" id="veso-favicon" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,600&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Punto 38: las tipografias se sirven desde la propia app (public/fonts).
+         Sin enlaces a Google Fonts: nada depende de un servicio externo. -->
   </head>
-  <body class="bg-white text-[#1d1822] antialiased selection:bg-[#e290a5]/30 selection:text-[#412a56]">
-    <div id="root"></div>
+  <body class="bg-[#f7f2e8] text-[#1d1822] antialiased selection:bg-[#e290a5]/30 selection:text-[#412a56]">
+    <div id="root" style="min-height:100vh;background-color:#422556"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

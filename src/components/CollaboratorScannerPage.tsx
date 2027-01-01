@@ -15,8 +15,8 @@ import {
 } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import { playVesoNotificationSound } from '../lib/sound';
-import { InstallAppButton } from './InstallAppModal';
 import { PasswordInput } from './PasswordInput';
+import { InstallAppButton } from './InstallAppModal';
 import type { PublicUser } from '../lib/types';
 
 interface LookupResult {
@@ -69,6 +69,8 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
   const [scanning, setScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [lookup, setLookup] = useState<LookupResult | null>(null);
+  // Punto 7 del Word: mostrar de antemano cuantos puntos da este aliado por canje.
+  const [partnerPoints, setPartnerPoints] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -108,6 +110,32 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
       stopCamera();
     };
   }, []);
+
+  // Punto 7: los puntos que gana el paciente por este colaborador se leen una vez,
+  // para mostrarlos en el boton antes de canjear.
+  useEffect(() => {
+    const collabId = (user as { collaboratorId?: string } | null)?.collaboratorId;
+    if (!collabId) {
+      setPartnerPoints(null);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await apiRequest<{ items: Array<{ id: string; defaultPoints?: number }> }>(
+          '/api/collaborators',
+          { useETag: false }
+        );
+        const mine = (res.items || []).find((c) => c.id === collabId);
+        if (alive) setPartnerPoints(typeof mine?.defaultPoints === 'number' ? mine.defaultPoints : null);
+      } catch {
+        if (alive) setPartnerPoints(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user]);
 
   const hydrateEditorFromLookup = (res: LookupResult) => {
     setEditFullName(res.patient?.fullName || res.giftCard.ownerName || '');
@@ -471,11 +499,12 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                 <p className="truncate text-xs text-[#ffb5c0]">Acceso exclusivo de escáner QR</p>
               </div>
             </div>
-            {/* Icono propio del colaborador: mismo sitio que el de la app (arriba a la derecha), en rosa,
-                y crea un acceso directo que abre solo el escáner. */}
+            {/* Punto 5 del Word: boton "Instalar" propio del colaborador. Instala SOLO la
+                pantalla del escaner (manifest con start_url y scope /escaner), en color distinto
+                al "Crear icono" de la app completa. */}
             <div className="shrink-0">
               <InstallAppButton
-                label="Crear icono"
+                label="Instalar"
                 compact
                 appTitle="VESO Colaborador"
                 iconUrl={iconUrl}
@@ -654,7 +683,7 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                       <div>
                         <p className="text-[11px] font-bold uppercase tracking-wider text-[#ffb5c0]">
                           {lookup.giftCard.cardType === 'regalo_temporal'
-                            ? 'GIFT CARD TEMPORAL (3 DÍAS)'
+                            ? 'GIFT CARD TEMPORAL (1 MES)'
                             : lookup.giftCard.isVip
                               ? 'CLIENTE VIP VESO'
                               : 'GIFT CARD VESO'}
@@ -684,6 +713,24 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                     </div>
                   </div>
 
+                  {/* Punto 7 del Word: confirmacion de que el paciente esta activo */}
+                  {lookup.patient ? (
+                    <div
+                      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[11px] font-semibold ${
+                        lookup.patient.isActive
+                          ? 'bg-[#e7f6ec] text-[#1f7a3d]'
+                          : 'bg-[#fff0f3] text-[#a3243f]'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        {lookup.patient.isActive
+                          ? `Paciente activo: ${lookup.patient.fullName}`
+                          : `Paciente inactivo: ${lookup.patient.fullName}. Revisa antes de sumar puntos.`}
+                      </span>
+                    </div>
+                  ) : null}
+
                   {/* Nota de operación */}
                   <div>
                     <label className="block text-[11px] font-semibold text-[#412a56]">Motivo / nota del movimiento</label>
@@ -701,15 +748,22 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                     <p className="text-xs font-bold text-[#412a56]">Canjear beneficio</p>
                     <p className="mt-1 text-[11px] text-[#1d1822]/65">
                       Abona a esta tarjeta los puntos configurados de tu aliado. Se registra una sola vez por canje.
+                      {lookup.patient && !lookup.patient.isActive
+                        ? ' El paciente está inactivo: el canje automático está bloqueado (usa el ajuste manual si hace falta).'
+                        : ''}
                     </p>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || (lookup.patient ? !lookup.patient.isActive : false)}
                       onClick={() => void handleRedeemBenefit()}
                       className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#e290a5] px-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      {busy ? 'Registrando...' : 'Canjear y abonar puntos'}
+                      {busy
+                        ? 'Registrando...'
+                        : partnerPoints && partnerPoints > 0
+                          ? `Canjear y abonar +${partnerPoints} puntos`
+                          : 'Canjear y abonar puntos'}
                     </button>
                   </div>
 

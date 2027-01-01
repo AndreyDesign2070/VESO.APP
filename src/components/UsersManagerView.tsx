@@ -17,12 +17,13 @@ import {
   ShieldCheck,
   MessageCircle,
   RefreshCw,
+  UserX,
 } from 'lucide-react';
+import { saveSkinConditions, useSkinConditions } from '../lib/skinConditions';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PasswordInput } from './PasswordInput';
 import type { CollaboratorPartner, PasswordResetRequestItem, PublicUser, UserRole } from '../lib/types';
 
-const SKIN_CONDITIONS = ['Psoriasis', 'Vitíligo', 'Dermatitis atópica', 'Melasma', 'Acné'];
 
 interface UsersManagerViewProps {
   currentUser: PublicUser;
@@ -46,11 +47,39 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   collaborators,
   onRefresh,
 }) => {
+  // Punto 20/21: lista de condiciones de la piel editable desde la app.
+  const { conditions: skinConditions, setConditions: setSkinConditions } = useSkinConditions();
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogDraft, setCatalogDraft] = useState('');
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const handleSaveCatalog = async () => {
+    setCatalogBusy(true);
+    setCatalogError(null);
+    try {
+      const list = catalogDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const saved = await saveSkinConditions(list);
+      setSkinConditions(saved);
+      setCatalogOpen(false);
+    } catch (err) {
+      setCatalogError(
+        err instanceof Error ? err.message : 'No se pudo guardar la lista de condiciones.'
+      );
+    } finally {
+      setCatalogBusy(false);
+    }
+  };
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'todos' | 'inactivos' | UserRole>('todos');
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<PublicUser | null>(null);
   const [busy, setBusy] = useState(false);
+  // Confirmación del borrado real de un usuario (Punto 31 no: borrado de usuarios).
+  const [deleteTarget, setDeleteTarget] = useState<PublicUser | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [protectedAlert, setProtectedAlert] = useState<string | null>(null);
 
@@ -66,7 +95,10 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [role, setRole] = useState<UserRole>('paciente');
   const [collaboratorId, setCollaboratorId] = useState('');
   const [isVip, setIsVip] = useState(false);
+  // Punto 20: hasta 3 enfermedades por paciente.
   const [diseasesText, setDiseasesText] = useState('');
+  const [diseasesText2, setDiseasesText2] = useState('');
+  const [diseasesText3, setDiseasesText3] = useState('');
 
   // Campos de edición
   const [editFullName, setEditFullName] = useState('');
@@ -77,6 +109,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [editCollabId, setEditCollabId] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editDiseases, setEditDiseases] = useState('');
+  const [editDiseases2, setEditDiseases2] = useState('');
+  const [editDiseases3, setEditDiseases3] = useState('');
 
   const [editError, setEditError] = useState<string | null>(null);
   const [showCleanupConfirm, setShowCleanupConfirm] = useState(false);
@@ -104,6 +138,12 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [consentChecked, setConsentChecked] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
+  // La Gerente tambien puede eliminar usuarios (pacientes, empleados y colaboradores), igual
+  // que el Admin. No puede tocar cuentas de Admin ni de SuperAdmin.
+  const canDeleteUsers =
+    canManageAdmins || currentUser.role === 'gerente';
+  const canDeleteTarget = (target: PublicUser) =>
+    canDeleteUsers && !isSuperAdminAccount(target) && target.id !== currentUser.id && target.role !== 'superadmin';
   const canApproveResets = ['superadmin', 'admin', 'gerente'].includes(currentUser.role);
   const isSuperAdmin = currentUser.role === 'superadmin';
 
@@ -167,10 +207,14 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const diseases = diseasesText
-        .split(/[,;\n]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const diseases = Array.from(
+        new Set(
+          [diseasesText, diseasesText2, diseasesText3]
+            .flatMap((d) => d.split(/[,;\n]/))
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 3);
       await apiRequest('/api/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -192,6 +236,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
       setNationalId('');
       setPassword('');
       setDiseasesText('');
+      setDiseasesText2('');
+      setDiseasesText3('');
       setIsVip(false);
       setCollaboratorId('');
       setShowCreate(false);
@@ -214,7 +260,10 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setEditVip(u.isVip);
     setEditCollabId(u.collaboratorId || '');
     setEditPassword('');
-    setEditDiseases((u.diseases || []).join(', '));
+    const dList = (u.diseases || []).filter(Boolean);
+    setEditDiseases(dList[0] || '');
+    setEditDiseases2(dList[1] || '');
+    setEditDiseases3(dList[2] || '');
     setEditError(null);
   };
 
@@ -233,10 +282,14 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         isVip: editVip,
         collaboratorId: editRole === 'colaborador' ? editCollabId || null : null,
         diseases: editRole === 'paciente'
-          ? editDiseases
-              .split(/[,;\n]/)
-              .map((s) => s.trim())
-              .filter(Boolean)
+          ? Array.from(
+              new Set(
+                [editDiseases, editDiseases2, editDiseases3]
+                  .flatMap((d) => d.split(/[,;\n]/))
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              )
+            ).slice(0, 3)
           : [],
       };
       if (editPassword.trim().length >= 6) {
@@ -262,9 +315,10 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     }
   };
 
+  // Desactivar: la cuenta deja de entrar pero se puede restaurar.
   const handleDeactivate = async (u: PublicUser) => {
     if (isSuperAdminAccount(u)) {
-      const msg = 'No se puede eliminar cuenta de SuperAdmin.';
+      const msg = 'No se puede desactivar la cuenta de SuperAdmin.';
       setFeedback({ ok: false, text: msg });
       setProtectedAlert(msg);
       return;
@@ -272,12 +326,48 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await apiRequest(`/api/users/${u.id}`, { method: 'DELETE' });
+      await apiRequest(`/api/users/${u.id}?soft=1`, { method: 'DELETE' });
       clearETagCache('/api/users');
       onRefresh();
-      setFeedback({ ok: true, text: `${u.fullName} fue desactivado (borrado lógico recuperable).` });
+      setFeedback({ ok: true, text: `${u.fullName} fue desactivado (puedes restaurarlo).` });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo desactivar.';
+      setFeedback({ ok: false, text: msg });
+      if (msg.toLowerCase().includes('superadmin')) {
+        setProtectedAlert(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Eliminar de verdad: borra la cuenta con su plan, reservas, registros y tarjetas.
+  const handleDeleteUser = async (u: PublicUser) => {
+    if (isSuperAdminAccount(u)) {
+      const msg = 'No se puede eliminar la cuenta de SuperAdmin.';
+      setFeedback({ ok: false, text: msg });
+      setProtectedAlert(msg);
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ removed?: { plans: number; bookings: number; logs: number; cards: number } }>(
+        `/api/users/${u.id}`,
+        { method: 'DELETE' }
+      );
+      clearETagCache('/api/users');
+      onRefresh();
+      const r = res?.removed;
+      const detalle = r
+        ? ` Planes: ${r.plans} · Reservas: ${r.bookings} · Registros: ${r.logs} · Tarjetas: ${r.cards}.`
+        : '';
+      setFeedback({
+        ok: true,
+        text: `${u.fullName} fue eliminado y ya no puede entrar a la app.${detalle}`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo eliminar.';
       setFeedback({ ok: false, text: msg });
       if (msg.toLowerCase().includes('superadmin')) {
         setProtectedAlert(msg);
@@ -719,13 +809,83 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             </div>
             {role === 'paciente' && (
               <div>
-                <label className="block text-xs font-semibold text-[#412a56]">6. Condición cutánea</label>
-                <select value={diseasesText} onChange={(e) => setDiseasesText(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none">
-                  <option value="">Ninguna / No aplica</option>
-                  {SKIN_CONDITIONS.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                <label className="block text-xs font-semibold text-[#412a56]">
+                  6. Condiciones de la piel (hasta 3)
+                </label>
+                <div className="mt-1 space-y-2">
+                  {[
+                    { value: diseasesText, set: setDiseasesText, n: 1 },
+                    { value: diseasesText2, set: setDiseasesText2, n: 2 },
+                    { value: diseasesText3, set: setDiseasesText3, n: 3 },
+                  ].map((slot) => (
+                    <input
+                      key={slot.n}
+                      list="skin-conditions-nuevo"
+                      value={slot.value}
+                      onChange={(e) => slot.set(e.target.value)}
+                      placeholder={slot.n === 1 ? 'Busca o escribe la condición' : `Condición ${slot.n} (opcional)`}
+                      className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none"
+                    />
                   ))}
-                </select>
+                  <datalist id="skin-conditions-nuevo">
+                    {skinConditions.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[#1d1822]/60">
+                      Elige de la lista o escribe otra condición.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogDraft(skinConditions.join('\n'));
+                        setCatalogError(null);
+                        setCatalogOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#412a56] underline cursor-pointer"
+                    >
+                      Editar lista
+                    </button>
+                  </div>
+                </div>
+
+                {catalogOpen && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                    <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4">
+                      <p className="text-sm font-bold text-[#412a56]">Condiciones de la piel</p>
+                      <p className="text-[11px] text-[#1d1822]/65">
+                        Una por línea. Esta lista se usa en el registro y en la ficha del paciente.
+                      </p>
+                      <textarea
+                        rows={10}
+                        value={catalogDraft}
+                        onChange={(e) => setCatalogDraft(e.target.value)}
+                        className="w-full rounded-xl border border-[#e5dce9] p-3 text-sm"
+                      />
+                      {catalogError && (
+                        <p className="text-[11px] font-semibold text-[#b3243b]">{catalogError}</p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCatalogOpen(false)}
+                          className="min-h-[38px] rounded-xl border border-[#e5dce9] px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={catalogBusy}
+                          onClick={handleSaveCatalog}
+                          className="min-h-[38px] rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+                        >
+                          {catalogBusy ? 'Guardando…' : 'Guardar lista'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             <label className="flex min-h-[42px] items-center gap-2 self-end rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56]">
@@ -819,7 +979,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           <Edit3 className="h-3.5 w-3.5" />
                           Editar
                         </button>
-                        {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                        {canDeleteUsers && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
                           <button
                             type="button"
                             onClick={() => handleDeactivate(u)}
@@ -833,8 +993,18 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                           </button>
                         )}
+                        {canDeleteTarget(u) && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-white text-[#c0243f] cursor-pointer"
+                            title="Eliminar definitivamente"
+                          >
+                            <UserX className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
-                    ) : canManageAdmins ? (
+                    ) : canDeleteUsers ? (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -846,8 +1016,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handlePurgeUser(u)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer"
+                          onClick={() => setDeleteTarget(u)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-[#fff0f3] text-[#c0243f] cursor-pointer"
                           title="Eliminar definitivamente"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -960,7 +1130,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             <Edit3 className="h-3.5 w-3.5" />
                             Editar
                           </button>
-                          {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                          {canDeleteUsers && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
                             <button
                               type="button"
                               onClick={() => handleDeactivate(u)}
@@ -974,8 +1144,18 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                               {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                             </button>
                           )}
+                          {canDeleteTarget(u) && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(u)}
+                              className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#c0243f] bg-white px-2.5 text-xs font-semibold text-[#c0243f] cursor-pointer"
+                              title="Eliminar definitivamente"
+                            >
+                              <UserX className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </>
-                      ) : canManageAdmins ? (
+                      ) : canDeleteUsers ? (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -987,9 +1167,9 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handlePurgeUser(u)}
-                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] px-2.5 text-xs font-semibold text-[#412a56] cursor-pointer"
-                            title="Eliminar definitivamente de la base de datos"
+                            onClick={() => setDeleteTarget(u)}
+                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#c0243f] bg-[#fff0f3] px-2.5 text-xs font-semibold text-[#c0243f] cursor-pointer"
+                            title="Eliminar definitivamente"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1041,13 +1221,18 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 onChange={(e) => {
                   const nextRole = e.target.value as UserRole;
                   setEditRole(nextRole);
-                  if (nextRole !== 'paciente') setEditDiseases('');
+                  if (nextRole !== 'paciente') {
+                    setEditDiseases('');
+                    setEditDiseases2('');
+                    setEditDiseases3('');
+                  }
                 }}
                 className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm disabled:opacity-60"
               >
                 <option value="paciente">Paciente</option>
                 <option value="empleado">Empleado</option>
-                <option value="colaborador">Colaborador</option>
+                {/* Punto 3 del Word: los colaboradores no se registran como usuarios.
+                    Se administran en Colaboradores, con su clave de acceso. */}
                 <option value="gerente">Gerente</option>
                 <option value="admin">Admin</option>
                 {isSuperAdminAccount(editing) && <option value="superadmin">SuperAdmin</option>}
@@ -1071,16 +1256,30 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             )}
             {editRole === 'paciente' && (
               <div>
-                <label className="text-xs font-semibold text-[#412a56]">Condición cutánea</label>
-                <select value={editDiseases} onChange={(e) => setEditDiseases(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm">
-                  <option value="">Ninguna / No aplica</option>
-                  {SKIN_CONDITIONS.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                <label className="text-xs font-semibold text-[#412a56]">
+                  Condiciones de la piel (hasta 3)
+                </label>
+                <div className="mt-1 space-y-2">
+                  {[
+                    { value: editDiseases, set: setEditDiseases, n: 1 },
+                    { value: editDiseases2, set: setEditDiseases2, n: 2 },
+                    { value: editDiseases3, set: setEditDiseases3, n: 3 },
+                  ].map((slot) => (
+                    <input
+                      key={slot.n}
+                      list="skin-conditions-editar"
+                      value={slot.value}
+                      onChange={(e) => slot.set(e.target.value)}
+                      placeholder={slot.n === 1 ? 'Busca o escribe la condición' : `Condición ${slot.n} (opcional)`}
+                      className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
+                    />
                   ))}
-                  {editDiseases && !SKIN_CONDITIONS.includes(editDiseases) && (
-                    <option value={editDiseases}>{editDiseases}</option>
-                  )}
-                </select>
+                  <datalist id="skin-conditions-editar">
+                    {skinConditions.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
             )}
             {(canManageAdmins || (currentUser.role === 'gerente' && editRole === 'paciente')) && (
@@ -1241,6 +1440,47 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         </div>
       )}
       {/* Modal de protección de cuenta SuperAdmin */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-[#c0243f] bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#fff0f3] text-[#c0243f]">
+                <UserX className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">¿Eliminar a {deleteTarget.fullName}?</h3>
+                <p className="text-xs font-semibold text-[#412a56]/75">@{deleteTarget.username}</p>
+              </div>
+            </div>
+            <div className="space-y-1.5 rounded-2xl bg-[#fff0f3] px-4 py-3 text-sm font-semibold text-[#412a56]">
+              <p>Se borran también su plan, sus reservas, sus registros de tratamiento y sus tarjetas VESO.</p>
+              <p className="text-xs text-[#c0243f]">La cuenta ya no podrá entrar a la app. Esta acción no se puede deshacer.</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const target = deleteTarget;
+                  setDeleteTarget(null);
+                  await handleDeleteUser(target);
+                }}
+                className="w-full min-h-[44px] rounded-xl bg-[#c0243f] text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+              >
+                {busy ? 'Eliminando…' : 'Eliminar definitivamente'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {protectedAlert && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="alertdialog" aria-modal="true">
           <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">

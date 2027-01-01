@@ -1,22 +1,97 @@
 @import "tailwindcss";
 
 :root {
-  --veso-purple: #412a56;
+  /* Punto 39 del Word: blanco, beige claro y morado #3e2b56.
+     Los DOS corales vuelven: el suave (#ffb5c0) para pastillas, fondos suaves y acentos
+     secundarios; el fuerte (#e290a5) para acciones y lo que debe resaltar. */
+  --veso-purple: #3e2b56;
   --veso-coral: #ffb5c0;
   --veso-coral-deep: #e290a5;
   --veso-white: #ffffff;
+  --veso-beige: #f7f2e8;
+  /* Beige de acabado de clinica: un tono mas claro para las superficies y otro mas profundo
+     para las separaciones, asi la pantalla no queda de un solo tono plano. */
+  --veso-beige-soft: #fbf8f1;
+  --veso-beige-deep: #f1e9db;
+  --veso-shadow-card: 0 8px 22px rgba(62, 43, 86, 0.07), 0 1px 2px rgba(62, 43, 86, 0.04);
   --veso-ink: #1d1822;
-  --veso-tint-purple: #f6f3f8;
-  --veso-tint-coral: #fff0f3;
-  --veso-border: #e5dce9;
+  --veso-tint-purple: #f4efe6;
+  --veso-tint-coral: #fdf1f1;
+  --veso-border: #e6dccb;
+}
+
+/* Punto 38 del Word: tipografias de la app.
+   "Peasone" es la fuente de marca: se carga desde /fonts cuando Andrey suba el archivo
+   (public/fonts/Peasone.woff2). Mientras no exista, el navegador usa el respaldo y nada cambia.
+   "Segoe UI Symbol" queda de respaldo para los simbolos en Windows. */
+@font-face {
+  font-family: 'Peasone';
+  src: url('/fonts/Peasone.woff2') format('woff2'), url('/fonts/Peasone.woff') format('woff');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  src: url('/fonts/cormorant-italic-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Punto 38: Peasone es de pago (donationware) y no se puede usar aqui, asi que la marca usa
+   la alternativa libre mas parecida: Poppins (geometrica, trazo limpio y redondez suave).
+   Los archivos viven en la propia app (public/fonts), sin depender de Google Fonts. */
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* El texto general tambien se sirve desde la app: Plus Jakarta Sans local, sin Google Fonts. */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plusjakarta-400.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plusjakarta-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
 }
 
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: var(--veso-white);
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', 'Segoe UI Symbol', system-ui, -apple-system, sans-serif;
+    background-color: var(--veso-beige);
+    background-image: linear-gradient(180deg, var(--veso-beige-soft) 0%, var(--veso-beige) 45%, var(--veso-beige-deep) 100%);
+    background-attachment: fixed;
     color: var(--veso-ink);
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     overflow-x: clip;
     max-width: 100%;
     overscroll-behavior-x: none;
@@ -26,6 +101,15 @@
     overflow-x: clip;
     max-width: 100%;
     overscroll-behavior-x: none;
+  }
+
+  /* Titulos y textos de marca: Peasone primero, con Plus Jakarta Sans de respaldo. */
+  h1,
+  h2,
+  h3,
+  .font-veso-title {
+    font-family: 'Peasone', 'VESO Marca', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.01em;
   }
 
   .font-veso-script {
@@ -377,3 +461,15 @@ html[data-veso-fx="on"] .veso-bento-card:hover .veso-gallery-parallax {
   }
 }
 /* === VESO VISUAL FX END === */
+
+/* Punto 39: acabado de clinica. Tarjetas en blanco con sombra suave y borde beige para que
+   se separen del fondo, sin apagar la pantalla. */
+@layer components {
+  .veso-bento-card {
+    background-color: #ffffff;
+    border-color: var(--veso-border);
+    box-shadow: var(--veso-shadow-card);
+  }
+}
+
+/* Paleta: dos corales (suave #ffb5c0, fuerte #e290a5), morado #3e2b56 y beige. */
