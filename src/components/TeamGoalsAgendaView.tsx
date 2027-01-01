@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CalendarDays, Plus, Trash2, CheckCircle2 } from 'lucide-react';
+import { Check, CalendarDays, Plus, Trash2, CheckCircle2, Pencil, X } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
 import { createGoal, notifyGoalAssigned } from '../lib/vesoTeamGoals';
 import type { GoalChecklistItem, PublicUser, StaffAgendaEntry } from '../lib/types';
@@ -41,6 +41,8 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
   const [goalDue, setGoalDue] = useState('');
   const [goalTime, setGoalTime] = useState('');
   const [goalTimeEnd, setGoalTimeEnd] = useState('');
+  // Punto 2 del Word: una meta creada tambien se puede editar.
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
 
   const [agStaff, setAgStaff] = useState(assignableStaff[0]?.id || '');
   const [agType, setAgType] = useState<StaffAgendaEntry['type']>('vacaciones');
@@ -60,6 +62,26 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     ? agStaff
     : assignableStaff[0]?.id || '';
 
+  const resetGoalForm = () => {
+    setEditingGoalId(null);
+    setGoalTitle('');
+    setGoalDesc('');
+    setGoalDue('');
+    setGoalTime('');
+    setGoalTimeEnd('');
+  };
+
+  const startEditGoal = (g: GoalChecklistItem) => {
+    setEditingGoalId(g.id);
+    setGoalTitle(g.title || '');
+    setGoalDesc(g.description || '');
+    setGoalDue(g.dueDate || '');
+    setGoalTime(g.dueTime || '');
+    setGoalTimeEnd(g.dueTimeEnd || '');
+    if (g.assignedUserId) setGoalAssignee(g.assignedUserId);
+    setFeedback(null);
+  };
+
   const handleAddGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !goalTitle.trim() || !resolvedGoalAssignee) return;
@@ -67,6 +89,25 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     setFeedback(null);
     try {
       const assignee = assignableStaff.find((s) => s.id === resolvedGoalAssignee);
+      if (editingGoalId) {
+        await apiRequest(`/api/goals/${editingGoalId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            assignedUserId: resolvedGoalAssignee,
+            assignedName: assignee?.fullName || assignee?.username || '',
+            title: goalTitle,
+            description: goalDesc,
+            dueDate: goalDue,
+            dueTime: goalTime,
+            dueTimeEnd: goalTimeEnd,
+          }),
+        });
+        resetGoalForm();
+        clearETagCache('/api/goals');
+        onRefresh();
+        setFeedback({ ok: true, text: 'Meta actualizada.' });
+        return;
+      }
       const goal = await createGoal({
         assignedUserId: resolvedGoalAssignee,
         assignedName: assignee?.fullName || assignee?.username || '',
@@ -259,8 +300,18 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#412a56] px-5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="h-4 w-4 text-[#ffb5c0]" />
-                Crear meta
+                {editingGoalId ? 'Guardar cambios' : 'Crear meta'}
               </button>
+              {editingGoalId && (
+                <button
+                  type="button"
+                  onClick={resetGoalForm}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#412a56]/25 bg-white px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                  Cancelar
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -306,14 +357,28 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                     </p>
                   </div>
                 </div>
-                {isManager && g.status === 'marcado' && (
-                  <button
-                    type="button"
-                    onClick={() => handleConfirmGoal(g.id)}
-                    className="min-h-[38px] rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white cursor-pointer"
-                  >
-                    Confirmar (Morado)
-                  </button>
+                {isManager && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {g.status === 'marcado' && (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmGoal(g.id)}
+                        className="min-h-[38px] rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Confirmar (Morado)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => startEditGoal(g)}
+                      aria-label="Editar meta"
+                      title="Editar meta"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#412a56]/25 bg-white px-3 text-xs font-semibold text-[#412a56] cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar
+                    </button>
+                  </div>
                 )}
               </div>
             ))
