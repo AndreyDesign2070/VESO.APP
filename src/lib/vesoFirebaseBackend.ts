@@ -223,7 +223,7 @@ const SITE_ONLY_KEYS = new Set([
   'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
   'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
   'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
-  'skinConditions',
+  'skinConditions', 'gallery',
 ]);
 
 function pickSiteConfigOnly(raw: Record<string, unknown>): Record<string, unknown> {
