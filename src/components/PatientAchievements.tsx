@@ -25,6 +25,8 @@ export const PatientAchievements: React.FC<PatientAchievementsProps> = ({
   canManage,
 }) => {
   const [items, setItems] = useState<PatientAchievement[]>([]);
+  const [visits, setVisits] = useState(0);
+  const [milestones, setMilestones] = useState<number[]>([]);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,11 +38,19 @@ export const PatientAchievements: React.FC<PatientAchievementsProps> = ({
       return;
     }
     try {
-      const res = await apiRequest<{ items: PatientAchievement[] }>('/api/achievements', { useETag: false });
+      const [res, auto] = await Promise.all([
+        apiRequest<{ items: PatientAchievement[] }>('/api/achievements', { useETag: false }),
+        apiRequest<{ visits: number; milestones: number[] }>(
+          `/api/achievements-auto?patientUserId=${encodeURIComponent(patientUserId)}`,
+          { useETag: false }
+        ),
+      ]);
       const mine = (res.items || [])
         .filter((a) => a.patientUserId === patientUserId)
         .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
       setItems(mine);
+      setVisits(Number(auto?.visits || 0));
+      setMilestones(Array.isArray(auto?.milestones) ? auto.milestones : []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudieron cargar los logros.');
@@ -97,6 +107,19 @@ export const PatientAchievements: React.FC<PatientAchievementsProps> = ({
         <h3 className="text-base font-bold text-[#412a56]">Logros</h3>
       </div>
       {error && <p className="text-xs font-semibold text-[#a3243f]">{error}</p>}
+      {milestones.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {milestones.map((m) => (
+            <span
+              key={m}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-[#ffb5c0] bg-[#fff0f3] px-3 py-1.5 text-[11px] font-bold text-[#412a56]"
+            >
+              <Award className="h-3.5 w-3.5 text-[#e290a5]" />
+              {m === 1 ? 'Primera visita' : `${m} visitas`}
+            </span>
+          ))}
+        </div>
+      )}
       {items.length === 0 ? (
         <p className="text-xs text-[#1d1822]/65">Todavía no hay logros registrados.</p>
       ) : (
