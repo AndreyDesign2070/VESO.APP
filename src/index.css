@@ -9,6 +9,11 @@
   --veso-coral-deep: #e290a5;
   --veso-white: #ffffff;
   --veso-beige: #f7f2e8;
+  /* Beige de acabado de clinica: un tono mas claro para las superficies y otro mas profundo
+     para las separaciones, asi la pantalla no queda de un solo tono plano. */
+  --veso-beige-soft: #fbf8f1;
+  --veso-beige-deep: #f1e9db;
+  --veso-shadow-card: 0 8px 22px rgba(62, 43, 86, 0.07), 0 1px 2px rgba(62, 43, 86, 0.04);
   --veso-ink: #1d1822;
   --veso-tint-purple: #f4efe6;
   --veso-tint-coral: #fdf1f1;
@@ -73,6 +78,8 @@
   html {
     font-family: 'Plus Jakarta Sans', 'Segoe UI', 'Segoe UI Symbol', system-ui, -apple-system, sans-serif;
     background-color: var(--veso-beige);
+    background-image: linear-gradient(180deg, var(--veso-beige-soft) 0%, var(--veso-beige) 45%, var(--veso-beige-deep) 100%);
+    background-attachment: fixed;
     color: var(--veso-ink);
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
@@ -446,3 +453,13 @@ html[data-veso-fx="on"] .veso-bento-card:hover .veso-gallery-parallax {
   }
 }
 /* === VESO VISUAL FX END === */
+
+/* Punto 39: acabado de clinica. Tarjetas en blanco con sombra suave y borde beige para que
+   se separen del fondo, sin apagar la pantalla. */
+@layer components {
+  .veso-bento-card {
+    background-color: #ffffff;
+    border-color: var(--veso-border);
+    box-shadow: var(--veso-shadow-card);
+  }
+}
