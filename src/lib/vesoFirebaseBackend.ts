@@ -2662,7 +2662,9 @@ export async function handleVesoApiRequest<T>(
               if (gift.cardType !== 'regalo_temporal') continue;
               if (gift.giftCreditAppliedAt) continue;
               const expiresMs = gift.expiresAt ? new Date(gift.expiresAt).getTime() : 0;
-              if (!expiresMs || expiresMs >= nowMs) continue;
+              // Un regalo cuenta como caducado si la fecha ya paso o si el personal lo marco vencido.
+              const isExpired = (gift as { status?: string }).status === 'vencida' || (expiresMs > 0 && expiresMs < nowMs);
+              if (!isExpired) continue;
               const giftBalance = Number(gift.balanceUsd || 0);
               if (giftBalance <= 0) continue;
               const amount = Number(giftBalance.toFixed(2));
