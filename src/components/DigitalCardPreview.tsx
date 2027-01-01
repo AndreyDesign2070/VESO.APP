@@ -6,8 +6,7 @@ import { specialtyDoctors } from '../lib/specialtyDoctors';
 interface DigitalCardPreviewProps {
   specialty: SpecialtyItem;
   appIconUrl: string;
-  /** Punto 42: diseno general de la tarjeta de presentacion, si la especialidad no tiene uno propio. */
-  defaultCardImageUrl?: string;
+  doctorPhotoUrl?: string;
   onBookClick?: () => void;
   onUploadCardClick?: () => void;
   canUpload?: boolean;
@@ -15,19 +14,18 @@ interface DigitalCardPreviewProps {
 
 export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   specialty,
-  defaultCardImageUrl,
+  doctorPhotoUrl = '',
   onBookClick,
   onUploadCardClick,
   canUpload = false,
 }) => {
-  const cardImage = specialty.cardImageUrl || defaultCardImageUrl || '';
   const [sharing, setSharing] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [specialty.cardImageUrl, defaultCardImageUrl]);
+  }, [specialty.cardImageUrl]);
 
   // Punto 11 del Word: hasta 3 doctores por especialidad.
   const doctors = specialtyDoctors(specialty);
@@ -35,11 +33,11 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   const shareText = `Tarjeta digital de ${doctorLabel} · ${specialty.name} — VESO Dermatología Integral`;
 
   const handleShareCardImage = async () => {
-    if (!cardImage || sharing) return;
+    if (!specialty.cardImageUrl || sharing) return;
     setSharing(true);
     setShareNote(null);
     try {
-      const response = await fetch(cardImage);
+      const response = await fetch(specialty.cardImageUrl);
       if (!response.ok) throw new Error('No se pudo cargar la imagen.');
       const blob = await response.blob();
       const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
@@ -85,7 +83,7 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
     }
   };
 
-  if (!cardImage) {
+  if (!specialty.cardImageUrl) {
     return (
       <div className="veso-fade-in">
         <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#ffb5c0] bg-[#fff0f3] px-6 py-12 text-center">
@@ -128,7 +126,7 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
           </div>
         ) : (
           <img
-            src={cardImage}
+            src={specialty.cardImageUrl}
             alt={`Tarjeta digital de ${doctorLabel}`}
             className="w-full max-h-[65vh] object-contain bg-[#fff0f3]"
             referrerPolicy="no-referrer"
@@ -140,12 +138,22 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
             {doctors.length > 0 ? (
               <ul className="space-y-1">
                 {doctors.map((doc) => (
-                  <li key={doc.id}>
+                  <li key={doc.id} className="flex items-center gap-3">
+                    {doctorPhotoUrl ? (
+                      <img
+                        src={doctorPhotoUrl}
+                        alt={doc.name}
+                        className="h-12 w-12 shrink-0 rounded-full border-2 border-[#ffb5c0] bg-[#f7f2e8] object-cover object-top"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : null}
+                    <div className="min-w-0">
                     <p className="text-base font-bold leading-tight text-[#412a56]">{doc.name}</p>
                     <p className="text-xs text-[#1d1822]/70">
                       {doc.title ? `${doc.title} · ` : ''}
                       {specialty.name}
                     </p>
+                    </div>
                   </li>
                 ))}
               </ul>
