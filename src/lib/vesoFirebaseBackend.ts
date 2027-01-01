@@ -3379,6 +3379,8 @@ export async function handleVesoApiRequest<T>(
       confirmedByUserId: me?.id || '',
       confirmedByName: me?.fullName || '',
       confirmedAt: nowIso(),
+      notCompletedByName: null,
+      notCompletedAt: null,
     });
     return { ok: true } as T;
   }
@@ -3388,7 +3390,8 @@ export async function handleVesoApiRequest<T>(
     const me = await getCurrentProfile();
     const id = pathname.split('/')[3];
     await updateDoc(doc(firestoreDb, 'goals', id), {
-      status: 'no_completada',
+      status: 'pendiente',
+      checkedAt: null,
       notCompletedByUserId: me?.id || '',
       notCompletedByName: me?.fullName || '',
       notCompletedAt: nowIso(),
