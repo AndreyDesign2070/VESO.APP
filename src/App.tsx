@@ -30,6 +30,7 @@ import {
   Share2,
   Handshake,
   ShieldCheck,
+  Images,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiRequest, clearETagCache, setAuthToken, uploadMediaFile } from './lib/api';
@@ -83,6 +84,7 @@ type DataPart = 'giftCards' | 'bookings' | 'notifications' | 'treatment' | 'goal
 const CollaboratorScannerPage = lazy(() => import('./components/CollaboratorScannerPage'));
 const ReservationsUnifiedView = lazy(() => import('./components/ReservationsUnifiedView'));
 const MembershipVipView = lazy(() => import('./components/MembershipVipView'));
+const GalleryView = lazy(() => import('./components/GalleryView'));
 const TreatmentTrackingView = lazy(() => import('./components/TreatmentTrackingView'));
 const NotificationsView = lazy(() => import('./components/NotificationsView'));
 const TeamGoalsAgendaView = lazy(() => import('./components/TeamGoalsAgendaView'));
@@ -106,6 +108,7 @@ type TabId =
   | 'estadisticas'
   | 'usuarios'
   | 'escaner_qr'
+  | 'galeria'
   | 'quienes'
   | 'contacto'
   | 'pagos'
@@ -172,6 +175,7 @@ export default function App() {
       'metas',
       'estadisticas',
       'usuarios',
+      'galeria',
       'quienes',
       'pagos',
       'contacto',
@@ -670,6 +674,7 @@ export default function App() {
     { id: 'escaner_qr', label: 'Escáner QR', icon: <QrCode className="h-4 w-4" />, show: canUseQrScanner },
     ...(canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'seguimiento', label: 'Seguimiento', icon: <HeartPulse className="h-4 w-4" />, show: true },
+    { id: 'galeria', label: 'Galería', icon: <Images className="h-4 w-4" />, show: true },
     { id: 'membresias', label: 'Membresías', icon: <CreditCard className="h-4 w-4" />, show: true },
     ...(!canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'metas', label: 'Empleados', icon: <CheckSquare className="h-4 w-4" />, show: isStaff },
@@ -1629,6 +1634,9 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'galeria' && user && (
+                <GalleryView config={config} user={user} onRefreshData={() => loadProtectedData(user)} />
+              )}
               {activeTab === 'quienes' && <AboutContactView config={config} mode="quienes" />}
               {activeTab === 'contacto' && <AboutContactView config={config} mode="contacto" />}
               {activeTab === 'pagos' && <PaymentsInfoView config={config} />}
