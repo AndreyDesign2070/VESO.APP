@@ -178,6 +178,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const [patSpecFilter, setPatSpecFilter] = useState<string>('todas');
   const [patSelectedIds, setPatSelectedIds] = useState<string[]>([]);
   const [patComboIds, setPatComboIds] = useState<string[]>([]);
+  // Punto 15: banner que recomienda al paciente elegir un paquete.
+  const [hidePkgBanner, setHidePkgBanner] = useState(false);
   const [patDate, setPatDate] = useState<string>(todayIsoDate());
   const [patHour, setPatHour] = useState<string>('');
   const [patUseGiftCard, setPatUseGiftCard] = useState<boolean>(false);
@@ -355,6 +357,23 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [combos, patComboIds]
   );
   const patHours = useMemo(() => buildHourOptions(patSelectedServices), [patSelectedServices]);
+  // Paquete que más ahorra entre los vigentes: es el que se recomienda en el banner.
+  const patBestPackage = useMemo(() => {
+    const today = todayIsoDate();
+    const valid = combos.filter((c) => {
+      if (!c.isActive || c.deletedAt) return false;
+      if (!c.isIndefinite && c.validUntil && c.validUntil < today) return false;
+      return Number(c.promoPrice || 0) > 0;
+    });
+    if (valid.length === 0) return null;
+    return valid
+      .slice()
+      .sort((a, b) => {
+        const saveA = Number(a.originalPrice || 0) - Number(a.promoPrice || 0);
+        const saveB = Number(b.originalPrice || 0) - Number(b.promoPrice || 0);
+        return saveB - saveA;
+      })[0];
+  }, [combos]);
   const patOccupied = occupiedByDate[patDate] || new Set<string>();
   const patBlocked = blockedByDate[patDate] || {};
   const patTotalUsd = useMemo(
@@ -394,7 +413,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const handlePatientConfirm = async () => {
     setFeedback(null);
     if (patSelectedServices.length === 0 && patSelectedCombos.length === 0) {
-      setFeedback({ ok: false, text: 'Selecciona al menos un servicio o combo para reservar.' });
+      setFeedback({ ok: false, text: 'Selecciona al menos un servicio o paquete para reservar.' });
       return;
     }
     if (!patDate) {
@@ -430,7 +449,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           doctor: 'Equipo VESO',
           day: patDate,
           hour: patHour,
-          specialtyName: 'Combos',
+          specialtyName: 'Paquetes',
         })),
       ];
       const servicesSummary = items.map((i) => i.name).join(', ');
@@ -938,6 +957,67 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
         )}
 
+        {/* Punto 15: recomendación de paquete al paciente */}
+        {patBestPackage && !hidePkgBanner && (
+          <section className="rounded-3xl border border-[#e290a5] bg-[#412a56] p-4 sm:p-5 text-white">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#ffb5c0]">
+                  <Sparkles className="h-3.5 w-3.5" /> Recomendado para ti
+                </p>
+                <p className="mt-1 text-base font-bold">Ahorra eligiendo un paquete</p>
+                <p className="mt-1 text-xs text-white/80">
+                  {patBestPackage.title} · ahorras $
+                  {Math.max(
+                    0,
+                    Number(patBestPackage.originalPrice || 0) - Number(patBestPackage.promoPrice || 0)
+                  ).toFixed(2)}{' '}
+                  · +{patBestPackage.pointsAwarded} pts
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHidePkgBanner(true)}
+                aria-label="Ocultar recomendación"
+                className="shrink-0 rounded-lg p-1 text-white/70 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPatSpecFilter('todas');
+                  document
+                    .getElementById('veso-paquetes')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="min-h-[40px] rounded-xl bg-[#ffb5c0] px-4 text-xs font-bold text-[#412a56] cursor-pointer"
+              >
+                Ver paquetes
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleId(patComboIds, patBestPackage.id, setPatComboIds)}
+                className={`min-h-[40px] rounded-xl border px-4 text-xs font-bold cursor-pointer ${
+                  patComboIds.includes(patBestPackage.id)
+                    ? 'border-[#ffb5c0] bg-white/15 text-white'
+                    : 'border-white/40 text-white hover:bg-white/10'
+                }`}
+              >
+                {patComboIds.includes(patBestPackage.id) ? 'Paquete agregado ✓' : 'Agregar este paquete'}
+              </button>
+              <span className="text-xs font-bold tabular-nums text-white/85">
+                ${Number(patBestPackage.promoPrice || 0).toFixed(2)}{' '}
+                <s className="font-medium text-white/50">
+                  ${Number(patBestPackage.originalPrice || 0).toFixed(2)}
+                </s>
+              </span>
+            </div>
+          </section>
+        )}
+
         {/* 1. Servicios con filtro por especialidad */}
         <section className="rounded-3xl border border-[#e5dce9] bg-white p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1016,8 +1096,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           </div>
 
           {combos.length > 0 && patSpecFilter === 'todas' && (
-            <div className="border-t border-[#e5dce9] pt-4 space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wide text-[#e290a5]">Combos promocionales</p>
+            <div id="veso-paquetes" className="border-t border-[#e5dce9] pt-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#e290a5]">Paquetes promocionales</p>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {combos.map((cb) => {
                   const selected = patComboIds.includes(cb.id);
@@ -1035,7 +1115,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{cb.title}</p>
                         <p className={`text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
-                          Combo · +{cb.pointsAwarded} pts
+                          Paquete · +{cb.pointsAwarded} pts
                         </p>
                       </div>
                       <span className="shrink-0 text-sm font-bold tabular-nums">
