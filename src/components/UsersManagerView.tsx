@@ -1155,7 +1155,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             </button>
                           )}
                         </>
-                      ) : canManageAdmins ? (
+                      ) : canDeleteUsers ? (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
