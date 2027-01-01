@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2, AlertTriangle, FileText, BookmarkCheck } from 'lucide-react';
+import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2, AlertTriangle, FileText, BookmarkCheck, CalendarPlus, CalendarOff } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
 import { ClinicalNotesCard } from './ClinicalNotesCard';
@@ -28,6 +28,8 @@ interface TreatmentTrackingViewProps {
   logs: TreatmentProgressEntry[];
   patients: PublicUser[];
   onRefresh: () => void;
+  /** Punto 23: abrir reservas para agendar o bloquear horas desde la ficha. */
+  onOpenReservations?: (patientId: string, tab: 'agendar' | 'bloqueos') => void;
 }
 
 
@@ -85,6 +87,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   logs,
   patients,
   onRefresh,
+  onOpenReservations,
 }) => {
   const isPatient = user.role === 'paciente';
   const isManager = ['superadmin', 'admin', 'gerente'].includes(user.role);
@@ -714,6 +717,26 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                       <FileText className="h-3.5 w-3.5" />
                       Resumen de la consulta
                     </button>
+                    {onOpenReservations && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReservations(selectedPatient.id, 'agendar')}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        Agendar próxima cita
+                      </button>
+                    )}
+                    {onOpenReservations && isManager && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenReservations(selectedPatient.id, 'bloqueos')}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        <CalendarOff className="h-3.5 w-3.5" />
+                        Bloquear horas
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center">
