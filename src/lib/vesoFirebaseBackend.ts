@@ -44,6 +44,7 @@ import {
   DEFAULT_SERVICES,
   DEFAULT_REGISTRATION_FIELDS,
   DEFAULT_NOTIFICATION_PRESETS,
+  migrateVipTiers,
 } from './vesoDefaults';
 import {
   addOneMonthISO,
@@ -220,10 +221,10 @@ const SITE_ONLY_KEYS = new Set([
   'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
   'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
   'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
-  'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
+  'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
   'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
   'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
-  'skinConditions', 'gallery', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl',
+  'skinConditions',
 ]);
 
 function pickSiteConfigOnly(raw: Record<string, unknown>): Record<string, unknown> {
@@ -767,6 +768,7 @@ export async function handleVesoApiRequest<T>(
         ...siteData,
         ...(driveCfg || {}),
       };
+      mergedConfig.vipTiers = migrateVipTiers(mergedConfig.vipTiers);
 
       const specialties = specSnap.empty
         ? DEFAULT_SPECIALTIES
@@ -826,11 +828,6 @@ export async function handleVesoApiRequest<T>(
     try {
       const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
       const profile = await loadOrCreateUserProfile(cred.user, { username });
-      if ((profile as PublicUser & { purged?: boolean }).purged || profile.deletedAt) {
-        await signOut(firebaseAuth).catch(() => undefined);
-        cachedUserProfile = null;
-        throw new Error('Esta cuenta fue eliminada. Escríbenos por WhatsApp si necesitas ayuda.');
-      }
       if (profile.mustChangePassword && profile.tempPasswordExpiresAt) {
         const expMs = Date.parse(profile.tempPasswordExpiresAt);
         if (Number.isFinite(expMs) && Date.now() > expMs) {
@@ -1040,13 +1037,8 @@ export async function handleVesoApiRequest<T>(
     const driveTarget = mapMediaPurposeToDriveTarget(purpose);
     const driveCfg = await fetchDriveConfig();
     const scriptUrl = String(driveCfg?.driveScriptUrl || '');
-    // Punto 42: los disenos de tarjetas y planes viven SOLO en Google Drive. La app guarda
-    // el enlace, nunca una copia en base64 dentro de la base. Si el enlace falla, la tarjeta
-    // se dibuja con su diseno por defecto (VesoDesignImage no pinta nada roto).
-    const soloEnlace = purpose === 'giftcard' || purpose === 'card';
     const inlineRenderable =
-      !soloEnlace &&
-      (purpose === 'logo' || purpose === 'splash' || purpose === 'icon') &&
+      (purpose === 'giftcard' || purpose === 'card' || purpose === 'logo' || purpose === 'splash' || purpose === 'icon') &&
       dataUrl.length <= 450000;
     if (driveTarget && validateDriveScriptUrl(scriptUrl)) {
       const uploadRes = await callAppsScript(scriptUrl, {
@@ -1065,10 +1057,6 @@ export async function handleVesoApiRequest<T>(
         driveUrl: uploadRes.url || driveImgUrl,
         sizeBytes: Math.round((base64Data.length * 3) / 4),
       } as T;
-    }
-
-    if (soloEnlace) {
-      throw new Error('Conecta Google Drive (Configuracion > Google Drive) para subir este diseno: la app guarda solo el enlace, no una copia dentro de la base.');
     }
 
     if (purpose === 'logo' && dataUrl.length > 450000) {
@@ -1102,6 +1090,7 @@ export async function handleVesoApiRequest<T>(
         ...defaults,
         ...siteData,
         ...(driveCfg || {}),
+        vipTiers: migrateVipTiers({ ...defaults, ...siteData }.vipTiers),
       },
     } as T;
   }
@@ -1153,9 +1142,9 @@ export async function handleVesoApiRequest<T>(
       'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
       'aboutTitle', 'aboutSummary', 'mission', 'vision', 'contactPhone',
       'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
-      'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro',
+      'contactInstagram', 'contactMapUrl', 'paymentIntro',
       'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
-      'giftCardImageUrl', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl', 'mascotImageUrl', 'doctorPhotoUrl',
+      'giftCardImageUrl',
     ]) {
       if (nextSite[strKey] === null || nextSite[strKey] === undefined) {
         nextSite[strKey] = '';
@@ -1184,8 +1173,6 @@ export async function handleVesoApiRequest<T>(
       ['collaboratorAppIconUrl', 900000, 'Icono app (Colaboradores)'],
       ['splashImageUrl', 900000, 'Pantalla inicial'],
       ['giftCardImageUrl', 900000, 'Imagen Gift Card'],
-      ['mascotImageUrl', 900000, 'Foto de la doctora (bienvenida)'],
-      ['doctorPhotoUrl', 900000, 'Foto de la doctora (ficha)'],
       ['scheduleDays', 400, 'Días de atención'],
       ['scheduleHours', 400, 'Horario'],
       ['scheduleNotes', 3000, 'Notas de horario'],
@@ -1199,13 +1186,6 @@ export async function handleVesoApiRequest<T>(
       ['contactEmail', 200, 'Correo'],
       ['contactAddress', 1000, 'Dirección'],
       ['contactInstagram', 500, 'Instagram'],
-      ['walletCardImageUrl', 480000, 'Diseno VESO Wallet'],
-      ['specialtyCardImageUrl', 480000, 'Diseno tarjeta de especialidad'],
-      ['planEssentialImageUrl', 480000, 'Diseno plan Essential'],
-      ['planGoldImageUrl', 480000, 'Diseno plan Gold'],
-      ['planBlackImageUrl', 480000, 'Diseno plan Black'],
-      ['contactFacebook', 500, 'Facebook'],
-      ['contactTikTok', 500, 'TikTok'],
       ['contactMapUrl', 4000, 'URL del mapa'],
       ['paymentIntro', 4000, 'Introducción pagos'],
       ['policyTitle', 400, 'Título políticas'],
@@ -2026,12 +2006,7 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname.startsWith('/api/users/') && pathname.endsWith('/restore') && method === 'POST') {
     const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'users', id), {
-      deletedAt: null,
-      isActive: true,
-      purged: false,
-      updatedAt: nowIso(),
-    });
+    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: null, isActive: true, updatedAt: nowIso() });
     return { ok: true } as T;
   }
 
@@ -2153,77 +2128,10 @@ export async function handleVesoApiRequest<T>(
   }
 
   if (pathname.startsWith('/api/users/') && method === 'DELETE') {
-    // Borrado de usuario: la cuenta deja de poder entrar y se van con ella su plan,
-    // sus reservas, sus registros de tratamiento y sus tarjetas VESO.
-    const me = await getCurrentProfile();
-    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const id = pathname.split('/')[3];
     if (id === 'usr_superadmin_andrey') throw new Error('El SuperAdmin principal está protegido.');
-    if (parsed.searchParams.get('soft') === '1') {
-      await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
-      return { ok: true, hard: false } as T;
-    }
-    if (id === me.id) throw new Error('No puedes eliminar tu propia cuenta desde aquí.');
-    const targetRef = doc(firestoreDb, 'users', id);
-    const targetSnap = await getDoc(targetRef);
-    if (!targetSnap.exists()) return { ok: true, alreadyGone: true, hard: true } as T;
-    const target = targetSnap.data() as PublicUser;
-    if (target.role === 'superadmin' || (target.username || '').trim().toUpperCase() === 'ANDREY') {
-      throw new Error('La cuenta de SuperAdmin está protegida.');
-    }
-
-    // Si la cuenta ya estaba eliminada (purged), este segundo borrado quita la fila
-    // de Inactivos para que no queden cuentas de prueba a la vista.
-    const alreadyPurged = Boolean((target as PublicUser & { purged?: boolean }).purged);
-    if (alreadyPurged) {
-      await deleteDoc(targetRef);
-      return { ok: true, hard: true, purgedRow: true, removed: { plans: 0, bookings: 0, logs: 0, cards: 0 } } as T;
-    }
-
-    const removed = { plans: 0, bookings: 0, logs: 0, cards: 0 };
-    const wipe = async (
-      collectionName: 'planRegistry' | 'bookings' | 'treatmentLogs' | 'giftCards',
-      field: 'userId' | 'patientUserId' | 'ownerUserId',
-      key: keyof typeof removed
-    ) => {
-      try {
-        const snap = await getDocs(query(collection(firestoreDb, collectionName), where(field, '==', id), limit(100)));
-        for (const d of snap.docs) {
-          try {
-            await deleteDoc(d.ref);
-            removed[key] += 1;
-          } catch {
-            // Si la regla no deja borrar ese documento (por ejemplo un Gerente), se sigue con el resto.
-          }
-        }
-      } catch {
-        // Sin permiso para listar esa colección: se omite.
-      }
-    };
-    await wipe('planRegistry', 'userId', 'plans');
-    await wipe('bookings', 'patientUserId', 'bookings');
-    await wipe('treatmentLogs', 'patientUserId', 'logs');
-    await wipe('giftCards', 'ownerUserId', 'cards');
-
-    // La cuenta queda marcada como eliminada y SIN datos personales: no puede volver a entrar
-    // y si alguien intenta registrarse otra vez con ese usuario, el login lo rechaza.
-    await updateDoc(targetRef, {
-      deletedAt: nowIso(),
-      isActive: false,
-      purged: true,
-      fullName: 'Cuenta eliminada',
-      phone: '',
-      email: '',
-      nationalId: '',
-      avatarUrl: '',
-      formResponses: {},
-      diseases: [],
-      points: 0,
-      isVip: false,
-      updatedAt: nowIso(),
-    });
-    await logAudit(me, 'usuario_eliminado', 'user', id, `Cuenta eliminada con sus registros: @${target.username}`).catch(() => undefined);
-    return { ok: true, hard: true, removed } as T;
+    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
+    return { ok: true } as T;
   }
 
   // ---------- 8. GIFT CARDS & REQUESTS ----------
@@ -2261,7 +2169,7 @@ export async function handleVesoApiRequest<T>(
     const now = new Date();
     const expiresAt =
       cardType === 'regalo_temporal'
-        ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        ? new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString()
         : body.expiresAt || null;
 
     const ownerName = String(body.ownerName || 'Paciente VESO').trim();
@@ -2273,7 +2181,7 @@ export async function handleVesoApiRequest<T>(
       type: 'emision',
       amountUsd: balanceUsd,
       pointsDelta: points,
-      note: String(body.note || (cardType === 'regalo_temporal' ? `Regalo de ${me.fullName} (1 mes)` : 'Emisión de tarjeta')),
+      note: String(body.note || (cardType === 'regalo_temporal' ? `Regalo de ${me.fullName} (3 días)` : 'Emisión de tarjeta')),
       byUserName: me.fullName,
       at: now.toISOString(),
     };
@@ -2292,9 +2200,6 @@ export async function handleVesoApiRequest<T>(
       issuedByUserId: me.id,
       issuedByName: me.fullName,
       cardType,
-      familiar: body.familiar === true,
-      giftFromName: String(body.giftFromName || '').slice(0, 160),
-      giftMessage: String(body.giftMessage || '').slice(0, 400),
       status: 'activa',
       balanceUsd,
       points,
@@ -2309,46 +2214,6 @@ export async function handleVesoApiRequest<T>(
     await setDoc(doc(firestoreDb, 'giftCards', id), card);
     await logAudit(me, 'giftcard_emitida', 'giftCard', id, `Gift Card ${code} emitida a ${ownerName}`);
     return { card } as T;
-  }
-
-  // Pedido de main: borrar una tarjeta VESO de verdad (Admin y Gerente), con el saldo y el historial.
-  // Las reglas solo dejan borrar a Admin/SuperAdmin, asi que a Gerente se le avisa con un mensaje claro.
-  if (pathname.startsWith('/api/gift-cards/') && method === 'DELETE') {
-    const me = await getCurrentProfile();
-    if (!me) throw new Error('Inicia sesión.');
-    if (!['superadmin', 'admin', 'gerente'].includes(me.role)) {
-      throw new Error('Solo Admin y Gerente pueden borrar tarjetas.');
-    }
-    const cardId = pathname.split('/')[3];
-    const ref = doc(firestoreDb, 'giftCards', cardId);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) throw new Error('Esa tarjeta ya no existe.');
-    const card = snap.data() as GiftCardRecord;
-    try {
-      await deleteDoc(ref);
-    } catch {
-      throw new Error(
-        'Solo un Administrador puede borrar tarjetas. Para que Gerente tambien pueda, falta publicar el cambio de reglas.'
-      );
-    }
-    if (card.ownerUserId) {
-      const rest = await getDocs(
-        query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', card.ownerUserId), limit(10))
-      ).catch(() => null);
-      const stillVip = rest?.docs.some((d) => {
-        const g = d.data() as GiftCardRecord;
-        return !g.deletedAt && g.cardType === 'vip';
-      });
-      if (rest && !stillVip) {
-        await updateDoc(doc(firestoreDb, 'users', card.ownerUserId), { isVip: false, updatedAt: nowIso() }).catch(
-          () => undefined
-        );
-      }
-    }
-    await logAudit(me, 'tarjeta_borrada', 'giftCard', cardId, `Borro la tarjeta ${card.code} de ${card.ownerName}`).catch(
-      () => undefined
-    );
-    return { ok: true } as T;
   }
 
   if (pathname.startsWith('/api/gift-cards/') && pathname.endsWith('/mutate') && method === 'POST') {
@@ -2402,87 +2267,6 @@ export async function handleVesoApiRequest<T>(
     return { card: updatedSnap.data() } as T;
   }
 
-  // Punto 34 del Word: reporte de beneficio por colaborador. Cada canje del escaner deja una
-  // transaccion con id "canje_<colaboradorId>_<canjeId>" dentro de la Gift Card del paciente,
-  // asi que el reporte se arma leyendo esas transacciones: no hace falta coleccion nueva.
-  if (pathname === '/api/reports/collaborators' && method === 'GET') {
-    const me = await getCurrentProfile();
-    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para ver este reporte.');
-    const [colSnap, cardsSnap] = await Promise.all([
-      getDocs(query(collection(firestoreDb, 'collaborators'), limit(200))),
-      getDocs(query(collection(firestoreDb, 'giftCards'), limit(500))),
-    ]);
-    type RepRow = {
-      collaboratorId: string;
-      name: string;
-      logoUrl: string;
-      scans: number;
-      people: Set<string>;
-      points: number;
-      lastScanAt: string;
-    };
-    const rows = new Map<string, RepRow>();
-    // Todos los colaboradores entran al reporte desde el primer dia (aunque tengan 0 escaneos).
-    colSnap.docs.forEach((d) => {
-      const c = d.data() as { name?: string; logoUrl?: string };
-      rows.set(d.id, {
-        collaboratorId: d.id,
-        name: c.name || 'Colaborador',
-        logoUrl: c.logoUrl || '',
-        scans: 0,
-        people: new Set<string>(),
-        points: 0,
-        lastScanAt: '',
-      });
-    });
-    cardsSnap.docs.forEach((d) => {
-      const card = d.data() as {
-        ownerUserId?: string;
-        transactions?: Array<{ id?: string; pointsDelta?: number; at?: string }>;
-      };
-      const owner = card.ownerUserId || d.id;
-      (card.transactions || []).forEach((tx) => {
-        const txId = String(tx.id || '');
-        if (!txId.startsWith('canje_')) return;
-        const rest = txId.slice('canje_'.length);
-        // El id del canje no lleva guion bajo, asi que el ultimo separador cierra el colaborador.
-        const cut = rest.lastIndexOf('_');
-        const collabId = cut > 0 ? rest.slice(0, cut) : rest;
-        let row = rows.get(collabId);
-        if (!row) {
-          row = {
-            collaboratorId: collabId,
-            name: 'Colaborador dado de baja',
-            logoUrl: '',
-            scans: 0,
-            people: new Set<string>(),
-            points: 0,
-            lastScanAt: '',
-          };
-          rows.set(collabId, row);
-        }
-        row.scans += 1;
-        row.people.add(owner);
-        row.points += Math.max(0, Math.round(Number(tx.pointsDelta || 0)));
-        const at = String(tx.at || '');
-        if (at > row.lastScanAt) row.lastScanAt = at;
-      });
-    });
-    return {
-      rows: [...rows.values()]
-        .map((r) => ({
-          collaboratorId: r.collaboratorId,
-          name: r.name,
-          logoUrl: r.logoUrl,
-          scans: r.scans,
-          people: r.people.size,
-          points: r.points,
-          lastScanAt: r.lastScanAt,
-        }))
-        .sort((a, b) => b.scans - a.scans || a.name.localeCompare(b.name)),
-    } as T;
-  }
-
   if (pathname === '/api/gift-card-requests' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { items: [], data: [], isFirstTime: false } as T;
@@ -2512,11 +2296,6 @@ export async function handleVesoApiRequest<T>(
     const me = await getCurrentProfile();
     if (!me) throw new Error('Inicia sesión para solicitar una Gift Card.');
     // Compute isFirstTime & bonusPoints server-side (ignore untrusted client values)
-    // Punto 37: VESO Wallet Familiar, solo para el personal de la empresa.
-    const isFamiliar = body.requestType === 'familiar';
-    if (isFamiliar && !['superadmin', 'admin', 'gerente', 'empleado'].includes(me.role)) {
-      throw new Error('La VESO Wallet Familiar es solo para el personal de la empresa.');
-    }
     const isRecharge = body.requestType === 'recarga' && Boolean(body.giftCardId);
     const targetUserId = String(body.targetUserId || '').trim();
     const isGift = !isRecharge && body.requestType === 'regalo' && targetUserId.length > 0;
@@ -2556,23 +2335,17 @@ export async function handleVesoApiRequest<T>(
       resolvedByUserId: null,
       resolvedByName: null,
       note: String(body.note || ''),
-      requestType: isFamiliar ? 'familiar' : isRecharge ? 'recarga' : isGift ? 'regalo' : 'nueva',
-      familiar: isFamiliar,
+      requestType: isRecharge ? 'recarga' : isGift ? 'regalo' : 'nueva',
       targetUserId: isGift ? targetUserId : null,
       targetName: isGift ? String(body.targetName || '').slice(0, 160) : '',
       giftCardId: body.giftCardId || null,
       paymentBank: String(body.paymentBank || ''),
       paymentReceipt: String(body.paymentReceipt || ''),
-      paymentOrderName: String(body.paymentOrderName || '').slice(0, 160),
       paymentNote: String(body.paymentNote || ''),
     };
     await setDoc(doc(firestoreDb, 'giftCardRequests', id), reqDoc);
     await createNotificationDoc(me, {
-      title: isFamiliar
-        ? 'Nueva solicitud de VESO Wallet Familiar'
-        : isGift
-          ? 'Nueva solicitud de regalo de Gift Card'
-          : 'Nueva solicitud de Gift Card',
+      title: isGift ? 'Nueva solicitud de regalo de Gift Card' : 'Nueva solicitud de Gift Card',
       body: isGift
         ? `${reqDoc.fullName} quiere regalar $${reqDoc.amountUsd.toFixed(2)} a ${reqDoc.targetName || 'otro paciente'}.`
         : `${reqDoc.fullName} solicitó $${reqDoc.amountUsd.toFixed(2)}.`,
@@ -2625,9 +2398,7 @@ export async function handleVesoApiRequest<T>(
             cardType: 'regalo_temporal',
             balanceUsd: r.amountUsd,
             points: giftPoints,
-            note: `Regalo de ${r.fullName} (1 mes)`,
-            giftFromName: r.fullName,
-            giftMessage: r.note,
+            note: `Regalo de ${r.fullName} (3 días)`,
           }),
         });
       } else if (r.requestType === 'recarga' && r.giftCardId) {
@@ -2640,64 +2411,17 @@ export async function handleVesoApiRequest<T>(
           }),
         });
       } else {
-        const created = await handleVesoApiRequest<{ card?: { id?: string } }>('/api/gift-cards', {
+        await handleVesoApiRequest('/api/gift-cards', {
           method: 'POST',
           body: JSON.stringify({
             ownerUserId: r.requesterUserId,
             ownerName: r.fullName,
             cardType: 'vip',
-            familiar: r.familiar === true,
             balanceUsd: r.amountUsd,
             points: bonusPts,
-            note: r.familiar === true ? 'VESO Wallet Familiar' : 'Solicitud confirmada',
+            note: 'Solicitud confirmada',
           }),
         });
-        // Punto 43 ampliado: el regalo que caduco sin usarse no se pierde. Al quedar confirmada
-        // la VESO Wallet, el saldo de los regalos vencidos SIN acreditar se suma a la Wallet,
-        // una sola vez por regalo, y cada regalo queda marcado como ya acreditado.
-        const walletId = String(created?.card?.id || '');
-        if (walletId && r.requesterUserId) {
-          try {
-            const giftsSnap = await getDocs(
-              query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', r.requesterUserId), limit(50))
-            );
-            const nowMs = Date.now();
-            for (const g of giftsSnap.docs) {
-              const gift = g.data() as {
-                cardType?: string;
-                balanceUsd?: number;
-                expiresAt?: string;
-                giftCreditAppliedAt?: string | null;
-                giftCreditAppliedToCardId?: string | null;
-              };
-              if (gift.cardType !== 'regalo_temporal') continue;
-              if (gift.giftCreditAppliedAt) continue;
-              const expiresMs = gift.expiresAt ? new Date(gift.expiresAt).getTime() : 0;
-              // Un regalo cuenta como caducado si la fecha ya paso o si el personal lo marco vencido.
-              const isExpired = (gift as { status?: string }).status === 'vencida' || (expiresMs > 0 && expiresMs < nowMs);
-              if (!isExpired) continue;
-              const giftBalance = Number(gift.balanceUsd || 0);
-              if (giftBalance <= 0) continue;
-              const amount = Number(giftBalance.toFixed(2));
-              await handleVesoApiRequest(`/api/gift-cards/${walletId}/mutate`, {
-                method: 'POST',
-                body: JSON.stringify({
-                  balanceDelta: amount,
-                  note: 'Saldo de tu regalo caducado acreditado en tu VESO Wallet',
-                  idempotencyKey: `regalo_caducado_${g.id}`,
-                }),
-              });
-              await updateDoc(doc(firestoreDb, 'giftCards', g.id), {
-                balanceUsd: 0,
-                giftCreditAppliedAt: nowIso(),
-                giftCreditAppliedToCardId: walletId,
-                updatedAt: nowIso(),
-              }).catch(() => undefined);
-            }
-          } catch {
-            // Si algo falla aqui, la Wallet queda creada igual; el regalo se puede acreditar luego.
-          }
-        }
       }
       if (bonusPts > 0 && r.requesterUserId) {
         const uRef = doc(firestoreDb, 'users', r.requesterUserId);
@@ -2715,7 +2439,7 @@ export async function handleVesoApiRequest<T>(
     return { ok: true } as T;
   }
 
-  // ---------- 8b. PLANES Y MEMBRESÍAS (AURA / DERMALUX / ELIXIR) ----------
+  // ---------- 8b. PLANES Y MEMBRESÍAS (ESSENTIAL / GOLD / BLACK) ----------
   if (pathname === '/api/plan-registry' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { data: [] } as T;
@@ -2776,7 +2500,6 @@ export async function handleVesoApiRequest<T>(
       confirmedAt: null,
       paymentBank: String(body.paymentBank || '').slice(0, 140),
       paymentReceipt: String(body.paymentReceipt || '').slice(0, 200),
-      paymentOrderName: String(body.paymentOrderName || '').slice(0, 160),
       paymentNote: String(body.paymentNote || '').slice(0, 600),
       deletedAt: null,
     };
@@ -2952,12 +2675,8 @@ export async function handleVesoApiRequest<T>(
     // Punto 7 del Word: a un paciente inactivo se le bloquea la suma automatica de puntos
     // por canje. El ajuste manual del escaner sigue disponible para el caso raro en el local.
     if (cardOwner.ownerUserId) {
-      // OJO: las reglas de Firestore solo dejan leer el documento de otro usuario al personal.
-      // El colaborador recibe "Missing or insufficient permissions", asi que esta lectura va
-      // como best effort: si no se puede leer, el canje sigue (el aviso de inactivo solo
-      // aparece cuando la lectura si funciona, por ejemplo desde el panel).
-      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId)).catch(() => null);
-      const owner = ownerSnap && ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
+      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId));
+      const owner = ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
       if (owner && owner.isActive === false) {
         throw new Error('El paciente está inactivo: no se pueden sumar puntos por canje.');
       }
@@ -2975,9 +2694,28 @@ export async function handleVesoApiRequest<T>(
       }
     );
     // Punto 7 del Word: el canje deja una linea corta en el Seguimiento del paciente.
-    // OJO: las reglas solo dejan crear un registro de seguimiento a nombre propio o al personal,
-    // asi que el colaborador no puede escribir aqui. La linea del Seguimiento se arma leyendo
-    // la transaccion del canje que ya queda guardada en la Gift Card (ver TreatmentTrackingView).
+    if (!applied?.alreadyApplied && cardOwner.ownerUserId && awardPoints > 0) {
+      const logId = makeId('trt');
+      const nowLog = new Date();
+      await setDoc(doc(firestoreDb, 'treatmentLogs', logId), {
+        id: logId,
+        kind: 'puntos',
+        patientUserId: cardOwner.ownerUserId,
+        patientName: cardOwner.ownerName || '',
+        conditionName: 'Puntos VESO',
+        score: 1,
+        title: `Sumaste ${awardPoints} puntos en ${partner.name || 'el aliado'}`,
+        notes: '',
+        photoMediaId: null,
+        photoUrl: null,
+        recordedAt: nowLog.toISOString(),
+        recordedDate: nowLog.toLocaleDateString('es-EC'),
+        recordedTime: nowLog.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        recordedByUserId: me.id,
+        recordedByName: me.fullName,
+        deletedAt: null,
+      });
+    }
     return {
       awardedPoints: awardPoints,
       partnerName: partner.name || 'Colaborador',
@@ -3009,85 +2747,6 @@ export async function handleVesoApiRequest<T>(
       }).catch(() => undefined);
     }
     return handleVesoApiRequest<T>(`/api/qr/lookup/${encodeURIComponent(code)}`);
-  }
-
-  // Punto 35 del Word: los enlaces de redes sociales los pueden cambiar Admin, Gerente y Empleado.
-  // Se guardan en config/site con el resto de la configuracion, pero esta ruta solo toca esas tres claves.
-  if (pathname === '/api/social-links' && method === 'PUT') {
-    const me = await getCurrentProfile();
-    if (!me) throw new Error('Inicia sesión.');
-    if (!['superadmin', 'admin', 'gerente', 'empleado'].includes(me.role)) {
-      throw new Error('No tienes permiso para cambiar los enlaces de redes sociales.');
-    }
-    const clean = (v: unknown) => String(v ?? '').trim().slice(0, 500);
-    const patch = {
-      contactInstagram: clean(body.instagram),
-      contactFacebook: clean(body.facebook),
-      contactTikTok: clean(body.tiktok),
-      updatedAt: nowIso(),
-    };
-    await setDoc(doc(firestoreDb, 'config', 'site'), patch, { merge: true });
-    await logAudit(me, 'redes_sociales', 'config', 'site', 'Actualizo los enlaces de redes sociales').catch(() => undefined);
-    return { ok: true, config: patch } as T;
-  }
-
-  // Punto 36 del Word: buzon de sugerencias (guardadas en treatmentLogs con kind 'sugerencia').
-  if (pathname === '/api/suggestions' && method === 'GET') {
-    const me = await getCurrentProfile();
-    if (!me) throw new Error('Inicia sesión.');
-    const col = collection(firestoreDb, 'treatmentLogs');
-    const staff = isOperationalRole(me.role);
-    const snap = staff
-      ? await getDocs(query(col, limit(300)))
-      : await getDocs(query(col, where('patientUserId', '==', me.id), limit(100)));
-    const items = snap.docs
-      .map((d) => d.data() as Record<string, unknown>)
-      .filter((d) => d.kind === 'sugerencia' && !d.deletedAt)
-      .map((d) => ({
-        id: String(d.id || ''),
-        category: String(d.conditionName || ''),
-        text: String(d.notes || ''),
-        authorUserId: String(d.patientUserId || ''),
-        authorName: String(d.patientName || ''),
-        createdAt: String(d.recordedAt || ''),
-      }))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { items } as T;
-  }
-
-  if (pathname.startsWith('/api/suggestions/') && method === 'DELETE') {
-    const me = await getCurrentProfile();
-    if (!me) throw new Error('Inicia sesión.');
-    if (!isOperationalRole(me.role)) throw new Error('Solo el personal puede eliminar sugerencias.');
-    const id = pathname.split('/')[3];
-    const ref = doc(firestoreDb, 'treatmentLogs', id);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) throw new Error('Esa sugerencia ya no existe.');
-    const current = snap.data() as { kind?: string; conditionName?: string; recordedAt?: string };
-    if (current.kind !== 'sugerencia') throw new Error('Ese registro no es una sugerencia.');
-    await updateDoc(ref, { deletedAt: nowIso() });
-    // Al eliminar la sugerencia se elimina tambien su aviso, para que no quede en Avisos
-    // la notificacion de algo que ya no existe.
-    try {
-      const nSnap = await getDocs(query(collection(firestoreDb, 'notifications'), limit(300)));
-      const expectedTitle = `Nueva sugerencia: ${current.conditionName || ''}`;
-      for (const n of nSnap.docs) {
-        const data = n.data() as { suggestionId?: string; title?: string; createdAt?: string; deletedAt?: string | null };
-        if (data.deletedAt) continue;
-        const sameSuggestion = data.suggestionId ? data.suggestionId === id : false;
-        const legacyMatch =
-          !data.suggestionId &&
-          String(data.title || '') === expectedTitle &&
-          (!data.createdAt || data.createdAt === current.recordedAt);
-        if (sameSuggestion || legacyMatch) {
-          await updateDoc(n.ref, { deletedAt: nowIso() }).catch(() => undefined);
-        }
-      }
-    } catch {
-      // Sin permiso para listar avisos: la sugerencia igual queda eliminada.
-    }
-    await logAudit(me, 'sugerencia_eliminada', 'treatmentLog', id, 'Elimino una sugerencia del buzon').catch(() => undefined);
-    return { ok: true } as T;
   }
 
   // ---------- 10. BOOKINGS & NON-PII OCCUPIED SLOTS ----------
@@ -3638,18 +3297,9 @@ export async function handleVesoApiRequest<T>(
     return { ok: true } as T;
   }
 
-  // Pedido de gerencia: una meta equivocada tambien se puede borrar (Admin y Gerente).
-  if (pathname.startsWith('/api/goals/') && method === 'DELETE') {
-    const me = await getCurrentProfile();
-    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para borrar metas.');
-    const id = pathname.split('/')[3];
-    await deleteDoc(doc(firestoreDb, 'goals', id));
-    return { ok: true } as T;
-  }
-
   if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
     const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso(), notCompletedByName: null, notCompletedAt: null });
+    await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso() });
     return { ok: true } as T;
   }
 
@@ -3661,22 +3311,6 @@ export async function handleVesoApiRequest<T>(
       confirmedByUserId: me?.id || '',
       confirmedByName: me?.fullName || '',
       confirmedAt: nowIso(),
-      notCompletedByName: null,
-      notCompletedAt: null,
-    });
-    return { ok: true } as T;
-  }
-
-  // Punto 33 del Word: "No completada" - gerencia/admin dejan la tarea con una X en rojo.
-  if (pathname.startsWith('/api/goals/') && pathname.endsWith('/notcomplete') && method === 'POST') {
-    const me = await getCurrentProfile();
-    const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'goals', id), {
-      status: 'pendiente',
-      checkedAt: null,
-      notCompletedByUserId: me?.id || '',
-      notCompletedByName: me?.fullName || '',
-      notCompletedAt: nowIso(),
     });
     return { ok: true } as T;
   }
