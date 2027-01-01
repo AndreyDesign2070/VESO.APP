@@ -291,7 +291,6 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         reqBank ? `Banco: ${reqBank}` : '',
         reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
         reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
-        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
       ]
         .filter(Boolean)
         .join(' · ');
@@ -450,6 +449,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       const composed = [
         reqBank ? `Banco: ${reqBank}` : '',
         reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
+        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
       ]
         .filter(Boolean)
         .join(' · ');
