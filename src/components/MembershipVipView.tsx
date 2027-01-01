@@ -946,6 +946,23 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 {tier.description && (
                   <p className={`mt-1.5 text-xs ${dark ? 'text-white/80' : 'text-[#1d1822]/75'}`}>{tier.description}</p>
                 )}
+                {(Number(tier.walletCreditUsd) > 0 || Number(tier.points) > 0) && (
+                  <p
+                    className={`mt-2 inline-flex flex-wrap items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                      dark ? 'bg-white/12 text-[#ffb5c0]' : 'bg-white text-[#412a56]'
+                    }`}
+                  >
+                    <span>Acumula en tu VESO Wallet:</span>
+                    {Number(tier.walletCreditUsd) > 0 && <strong>${Number(tier.walletCreditUsd).toFixed(2)}</strong>}
+                    {Number(tier.points) > 0 && (
+                      <strong>
+                        {Number(tier.walletCreditUsd) > 0 ? '+' : ''}
+                        {Math.round(Number(tier.points))} pts
+                      </strong>
+                    )}
+                    <span>por pago</span>
+                  </p>
+                )}
                 {myPlan ? (
                   <span
                     className={`mt-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
