@@ -103,6 +103,9 @@ export interface SiteConfig {
   contactEmail: string;
   contactAddress: string;
   contactInstagram: string;
+  // Punto 35 del Word: enlaces de Facebook y TikTok (Instagram ya existia).
+  contactFacebook?: string;
+  contactTikTok?: string;
   contactMapUrl: string;
   paymentIntro: string;
   paymentAccounts: PaymentAccount[];
