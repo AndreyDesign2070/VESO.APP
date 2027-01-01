@@ -1907,13 +1907,21 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="rounded-xl bg-[#fff0f3] p-2.5">
                         <p className="text-[#412a56]/70">Saldo disponible</p>
-                        <p className="text-base font-bold text-[#412a56] tabular-nums">
+                        <p
+                          className={`text-base font-bold tabular-nums ${
+                            wkUsdShort > 0 ? 'text-[#c0243f]' : 'text-[#412a56]'
+                          }`}
+                        >
                           ${Number(wkFoundCard.balanceUsd || 0).toFixed(2)}
                         </p>
                       </div>
                       <div className="rounded-xl bg-[#fff0f3] p-2.5">
                         <p className="text-[#412a56]/70">Puntos disponibles</p>
-                        <p className="text-base font-bold text-[#412a56] tabular-nums">
+                        <p
+                          className={`text-base font-bold tabular-nums ${
+                            wkPtsShort > 0 ? 'text-[#c0243f]' : 'text-[#412a56]'
+                          }`}
+                        >
                           {wkFoundCard.points} pts
                         </p>
                       </div>
@@ -1931,7 +1939,9 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             step="0.50"
                             value={wkApplyUsd}
                             onChange={(e) => setWkApplyUsd(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                            className={`mt-1 min-h-[40px] w-full rounded-xl border px-3 text-sm tabular-nums ${
+                              wkUsdShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                            }`}
                           />
                         </div>
                         <div>
