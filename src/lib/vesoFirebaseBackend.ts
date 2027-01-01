@@ -2237,7 +2237,7 @@ export async function handleVesoApiRequest<T>(
     const now = new Date();
     const expiresAt =
       cardType === 'regalo_temporal'
-        ? new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString()
+        ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
         : body.expiresAt || null;
 
     const ownerName = String(body.ownerName || 'Paciente VESO').trim();
@@ -2249,7 +2249,7 @@ export async function handleVesoApiRequest<T>(
       type: 'emision',
       amountUsd: balanceUsd,
       pointsDelta: points,
-      note: String(body.note || (cardType === 'regalo_temporal' ? `Regalo de ${me.fullName} (3 días)` : 'Emisión de tarjeta')),
+      note: String(body.note || (cardType === 'regalo_temporal' ? `Regalo de ${me.fullName} (1 mes)` : 'Emisión de tarjeta')),
       byUserName: me.fullName,
       at: now.toISOString(),
     };
@@ -2269,6 +2269,8 @@ export async function handleVesoApiRequest<T>(
       issuedByName: me.fullName,
       cardType,
       familiar: body.familiar === true,
+      giftFromName: String(body.giftFromName || '').slice(0, 160),
+      giftMessage: String(body.giftMessage || '').slice(0, 400),
       status: 'activa',
       balanceUsd,
       points,
@@ -2599,7 +2601,9 @@ export async function handleVesoApiRequest<T>(
             cardType: 'regalo_temporal',
             balanceUsd: r.amountUsd,
             points: giftPoints,
-            note: `Regalo de ${r.fullName} (3 días)`,
+            note: `Regalo de ${r.fullName} (1 mes)`,
+            giftFromName: r.fullName,
+            giftMessage: r.note,
           }),
         });
       } else if (r.requestType === 'recarga' && r.giftCardId) {
