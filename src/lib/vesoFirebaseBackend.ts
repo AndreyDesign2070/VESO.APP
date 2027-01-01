@@ -3218,6 +3218,53 @@ export async function handleVesoApiRequest<T>(
     if (r) return r;
   }
 
+  // Punto 9 del Word: feedback del paciente (durante / despues). Maximo 5: al sexto
+  // se reescribe el mas antiguo. Otros roles solo leen.
+  if (pathname === '/api/patient-feedback') {
+    const me = await getCurrentProfile();
+    if (!me) return { items: [] } as T;
+    const fbCol = collection(firestoreDb, 'patientFeedback');
+    const targetId = String(parsed.searchParams.get('patientUserId') || '').trim();
+    const patientId = targetId && isOperationalRole(me.role) ? targetId : me.id;
+    if (method === 'GET') {
+      const snap = await getDocs(query(fbCol, where('patientUserId', '==', patientId), limit(20)));
+      const items = snap.docs
+        .map((d) => d.data() as { createdAt?: string; deletedAt?: string | null })
+        .filter((f) => !f.deletedAt)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return { items } as T;
+    }
+    if (method === 'POST') {
+      if (me.role !== 'paciente') throw new Error('Solo el paciente registra cómo se sintió.');
+      const feeling = String(body.feeling || '').trim().slice(0, 400);
+      if (!feeling) throw new Error('Escribe cómo te sentiste.');
+      const id = makeId('fbk');
+      const nowFb = new Date();
+      const entry = {
+        id,
+        patientUserId: me.id,
+        patientName: me.fullName,
+        moment: body.moment === 'despues' ? 'despues' : 'durante',
+        feeling,
+        score: Math.min(5, Math.max(1, Number(body.score || 3))),
+        createdAt: nowFb.toISOString(),
+        date: nowFb.toLocaleDateString('es-EC'),
+        deletedAt: null,
+      };
+      const prevSnap = await getDocs(query(fbCol, where('patientUserId', '==', me.id), limit(20)));
+      const prev = prevSnap.docs
+        .map((d) => ({ id: d.id, createdAt: String((d.data() as { createdAt?: string }).createdAt || '') }))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (prev.length >= 5) {
+        for (const old of prev.slice(0, prev.length - 4)) {
+          await deleteDoc(doc(firestoreDb, 'patientFeedback', old.id));
+        }
+      }
+      await setDoc(doc(firestoreDb, 'patientFeedback', id), entry);
+      return { item: entry } as T;
+    }
+  }
+
   // Punto 8: logros automaticos basicos por numero de visitas (1, 5, 10 y 25).
   if (pathname === '/api/achievements-auto' && method === 'GET') {
     const me = await getCurrentProfile();
