@@ -157,6 +157,13 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     onRefresh();
   };
 
+  // Punto 33 del Word: gerencia/admin pueden marcar la tarea como NO completada (X en rojo).
+  const handleMarkNotCompleted = async (id: string) => {
+    await apiRequest(`/api/goals/${id}/notcomplete`, { method: 'POST' });
+    clearETagCache('/api/goals');
+    onRefresh();
+  };
+
   const resetAgendaForm = () => {
     setAgTitle('');
     setAgDate('');
@@ -352,21 +359,25 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                     type="button"
                     onClick={() => handleToggleCheck(g.id)}
                     aria-label={
-                      g.status === 'confirmado'
-                        ? 'Meta confirmada en morado'
-                        : g.status === 'marcado'
-                          ? 'Meta marcada en coral, pendiente de confirmar'
-                          : 'Marcar meta completada'
+                      g.status === 'no_completada'
+                        ? 'Meta no completada, marcada con X en rojo'
+                        : g.status === 'confirmado'
+                          ? 'Meta confirmada en morado'
+                          : g.status === 'marcado'
+                            ? 'Meta marcada en coral, pendiente de confirmar'
+                            : 'Marcar meta completada'
                     }
                     className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 transition-colors cursor-pointer ${
-                      g.status === 'confirmado'
-                        ? 'border-[#412a56] bg-[#412a56] text-white'
-                        : g.status === 'marcado'
-                          ? 'border-[#ffb5c0] bg-[#ffb5c0] text-[#412a56]'
-                          : 'border-[#e5dce9] bg-white text-transparent'
+                      g.status === 'no_completada'
+                        ? 'border-red-500 bg-red-50 text-red-600'
+                        : g.status === 'confirmado'
+                          ? 'border-[#412a56] bg-[#412a56] text-white'
+                          : g.status === 'marcado'
+                            ? 'border-[#ffb5c0] bg-[#ffb5c0] text-[#412a56]'
+                            : 'border-[#e5dce9] bg-white text-transparent'
                     }`}
                   >
-                    <Check className="h-5 w-5" />
+                    {g.status === 'no_completada' ? <X className="h-5 w-5" strokeWidth={3} /> : <Check className="h-5 w-5" />}
                   </button>
                   <div>
                     <p className="text-base font-bold text-[#412a56] leading-tight">
@@ -379,6 +390,11 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                       {g.description ? ` · ${g.description}` : ''}
                       {g.status === 'marcado' && ' · Marcado (Coral · por confirmar)'}
                       {g.status === 'confirmado' && ` · Confirmado por ${g.confirmedByName || 'Gerencia'} (Morado)`}
+                      {g.status === 'no_completada' && (
+                        <span className="font-bold text-red-600">
+                          {` · NO COMPLETADA${g.notCompletedByName ? ` (marcada por ${g.notCompletedByName})` : ' (marcada por gerencia)'}`}
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -391,6 +407,17 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                         className="min-h-[38px] rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white cursor-pointer"
                       >
                         Confirmar (Morado)
+                      </button>
+                    )}
+                    {g.status !== 'no_completada' && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkNotCompleted(g.id)}
+                        title="Marcar como no completada (X en rojo)"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3 text-xs font-semibold text-red-600 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        No completada
                       </button>
                     )}
                     <button
