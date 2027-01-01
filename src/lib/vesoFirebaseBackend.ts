@@ -2141,6 +2141,10 @@ export async function handleVesoApiRequest<T>(
     if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const id = pathname.split('/')[3];
     if (id === 'usr_superadmin_andrey') throw new Error('El SuperAdmin principal está protegido.');
+    if (parsed.searchParams.get('soft') === '1') {
+      await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
+      return { ok: true, hard: false } as T;
+    }
     if (id === me.id) throw new Error('No puedes eliminar tu propia cuenta desde aquí.');
     const targetRef = doc(firestoreDb, 'users', id);
     const targetSnap = await getDoc(targetRef);
