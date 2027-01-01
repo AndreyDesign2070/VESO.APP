@@ -16,6 +16,7 @@ import {
 import { apiRequest, setAuthToken } from '../lib/api';
 import { playVesoNotificationSound } from '../lib/sound';
 import { PasswordInput } from './PasswordInput';
+import { InstallAppButton } from './InstallAppModal';
 import type { PublicUser } from '../lib/types';
 
 interface LookupResult {
@@ -498,7 +499,19 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                 <p className="truncate text-xs text-[#ffb5c0]">Acceso exclusivo de escáner QR</p>
               </div>
             </div>
-            {/* Punto 5 del Word: en la pantalla del colaborador no se muestra "Crear icono". */}
+            {/* Punto 5 del Word: boton "Instalar" propio del colaborador. Instala SOLO la
+                pantalla del escaner (manifest con start_url y scope /escaner), en color distinto
+                al "Crear icono" de la app completa. */}
+            <div className="shrink-0">
+              <InstallAppButton
+                label="Instalar"
+                compact
+                appTitle="VESO Colaborador"
+                iconUrl={iconUrl}
+                variant="collab"
+                isCollaboratorOnly
+              />
+            </div>
           </div>
         ) : (
           <div className="flex items-center gap-3 mb-4">
