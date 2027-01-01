@@ -282,10 +282,12 @@ export interface OccupiedSlot {
   status: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
   bookingId: string;
   updatedAt: string;
-  /** Hora bloqueada por Admin/Gerente (reunión, viaje): se ve pero no se puede elegir. */
-  blocked?: boolean;
-  note?: string | null;
-  blockedByName?: string | null;
+  /**
+   * Hora bloqueada por Admin/Gerente (reunión, viaje): se ve pero no se puede elegir.
+   * Las reglas de Firestore no permiten llaves nuevas en bookingSlots, así que el
+   * bloqueo se marca con el prefijo `bloqueo:` dentro de `bookingId`
+   * (el resto de bookingId es el motivo).
+   */
 }
 
 export interface BookingRecord {
