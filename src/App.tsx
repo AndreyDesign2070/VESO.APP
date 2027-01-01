@@ -818,7 +818,10 @@ export default function App() {
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-[#1d1822]/60" onClick={() => setDrawerOpen(false)} />
-          <div className="relative z-10 flex h-full w-72 flex-col bg-white p-4 shadow-2xl veso-fade-in veso-glass-light">
+          <div
+            className="relative z-10 flex h-full w-72 flex-col bg-white p-4 shadow-2xl veso-fade-in veso-glass-light"
+            style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top))' }}
+          >
             <div className="flex items-center justify-between border-b border-[#e5dce9] pb-3">
               <div className="flex items-center gap-2.5">
                 <img src={config.appIconUrl || '/pwa-192x192.png'} alt={config.appName} className="h-9 w-9 rounded-full object-cover" />
@@ -896,7 +899,10 @@ export default function App() {
       {/* Área principal */}
       <div className="lg:pl-64 max-w-full overflow-x-clip">
         {/* Encabezado compacto */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 backdrop-blur-md sm:px-6 max-w-full veso-glass-nav">
+        <header
+          className="sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-[#e5dce9] bg-white/95 px-3 pb-0 backdrop-blur-md sm:px-6 max-w-full veso-glass-nav"
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -934,6 +940,7 @@ export default function App() {
             <InstallAppButton
               label="Crear icono"
               compact
+              labelClassName="hidden min-[390px]:inline"
               iconUrl={config.appIconUrl}
               appTitle={config.appName}
               autoOpen={autoOpenInstall}
