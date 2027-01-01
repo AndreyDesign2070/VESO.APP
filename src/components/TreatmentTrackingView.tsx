@@ -150,8 +150,10 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   }, [isPatient, logs, selectedPatientId]);
 
   const avgScore = useMemo(() => {
-    if (visibleLogs.length === 0) return 0;
-    return visibleLogs.reduce((acc, l) => acc + l.score, 0) / visibleLogs.length;
+    // Los registros de puntos no son avances de tratamiento: no entran en el promedio.
+    const progressLogs = visibleLogs.filter((l) => l.kind !== 'puntos');
+    if (progressLogs.length === 0) return 0;
+    return progressLogs.reduce((acc, l) => acc + l.score, 0) / progressLogs.length;
   }, [visibleLogs]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -515,7 +517,18 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           </p>
         ) : (
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleLogs.map((entry) => (
+            {visibleLogs.map((entry) =>
+              entry.kind === 'puntos' ? (
+                <div key={entry.id} className="flex items-center gap-2.5 rounded-2xl border border-[#e5dce9] bg-white px-4 py-3">
+                  <Award className="h-4 w-4 shrink-0 text-[#e290a5]" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#412a56]">{entry.title}</p>
+                    <p className="text-[11px] text-[#1d1822]/60 tabular-nums">
+                      {entry.recordedDate} · {entry.recordedTime}
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <div key={entry.id} className="overflow-hidden rounded-3xl border border-[#e5dce9] bg-white veso-bento-card">
                 {entry.photoUrl ? (
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f6f3f8]">
@@ -551,7 +564,8 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                   </p>
                 </div>
               </div>
-            ))}
+              )
+            )}
           </div>
         )}
       </div>
