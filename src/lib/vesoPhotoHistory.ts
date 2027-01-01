@@ -25,6 +25,8 @@ export interface TrackingPhoto {
   /** Registro de seguimiento al que pertenece (null si viene del sistema anterior). */
   logId: string | null;
   conditionName: string;
+  /** Especialidad del avance (punto 25). */
+  specialty?: string;
   patientName: string;
   date: string;
   score: number;
@@ -45,6 +47,7 @@ export function buildTrackingPhotos(logs: TreatmentProgressEntry[]): TrackingPho
       mediaId: String(log.photoMediaId),
       logId: log.id,
       conditionName: String(log.conditionName || 'Sin tratamiento'),
+      specialty: String(log.specialty || ''),
       patientName: String(log.patientName || ''),
       date: String(log.recordedAt || ''),
       score: Number(log.score || 0),
@@ -139,9 +142,13 @@ export function mergeTrackingPhotos(
 export function groupPhotos(photos: TrackingPhoto[]): Map<string, TrackingPhoto[]> {
   const groups = new Map<string, TrackingPhoto[]>();
   for (const photo of photos) {
-    const list = groups.get(photo.conditionName) || [];
+    // Punto 25: las fotos se agrupan por especialidad y condición.
+    const key = photo.specialty
+      ? `${photo.specialty} · ${photo.conditionName}`
+      : photo.conditionName;
+    const list = groups.get(key) || [];
     list.push(photo);
-    groups.set(photo.conditionName, list);
+    groups.set(key, list);
   }
   return groups;
 }
