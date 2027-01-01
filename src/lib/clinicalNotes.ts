@@ -50,14 +50,20 @@ export async function createClinicalNote(input: {
 }): Promise<void> {
   const text = String(input.text || '').trim();
   if (!text) throw new Error('Escribe el texto antes de guardar.');
+  const meta =
+    input.kind === 'indicacion'
+      ? { conditionName: 'Indicaciones', title: 'Indicaciones para el paciente' }
+      : input.kind === 'nota_privada'
+        ? { conditionName: 'Consulta', title: 'Nota privada de la consulta' }
+        : { conditionName: 'Seguimiento', title: 'Seguimiento del paciente' };
   const created = await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
     method: 'POST',
     body: JSON.stringify({
       patientUserId: input.patientUserId,
       patientName: input.patientName,
-      conditionName: input.kind === 'indicacion' ? 'Indicaciones' : 'Consulta',
+      conditionName: meta.conditionName,
       score: 5,
-      title: input.kind === 'indicacion' ? 'Indicaciones para el paciente' : 'Nota privada de la consulta',
+      title: meta.title,
       notes: text.slice(0, 2000),
     }),
   });
