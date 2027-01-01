@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
@@ -7,12 +7,14 @@ import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
   MAX_TRACKING_PHOTOS,
   archiveTrackingPhoto,
-  groupTrackingPhotos,
-  loadTrackingPhoto,
+  fetchLegacyPairs,
+  groupPhotos,
+  loadPhotoUrl,
+  mergeTrackingPhotos,
   uploadTrackingPhoto,
   type TrackingPhoto,
 } from '../lib/vesoPhotoHistory';
-import type { PublicUser, SiteConfig, TreatmentProgressEntry } from '../lib/types';
+import type { PublicUser, SiteConfig, TreatmentPhotoPair, TreatmentProgressEntry } from '../lib/types';
 
 interface TreatmentTrackingViewProps {
   user: PublicUser;
@@ -37,7 +39,7 @@ const PhotoTile: React.FC<PhotoTileProps> = ({ photo, label }) => {
     let alive = true;
     setFailed(false);
     setUrl(null);
-    loadTrackingPhoto(photo.mediaId)
+    loadPhotoUrl(photo)
       .then((dataUrl) => {
         if (alive) setUrl(dataUrl);
       })
@@ -47,7 +49,7 @@ const PhotoTile: React.FC<PhotoTileProps> = ({ photo, label }) => {
     return () => {
       alive = false;
     };
-  }, [photo.mediaId]);
+  }, [photo.key, photo.mediaId]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[#e5dce9] bg-[#f6f3f8]">
@@ -94,11 +96,35 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const photosPatientId = canViewAllPatients ? selectedPatientId : user.id;
+  const [legacyPairs, setLegacyPairs] = useState<TreatmentPhotoPair[]>([]);
 
-  // Punto 21: el historial de fotos sale de los registros de seguimiento con foto.
+  // Fotos del sistema anterior (Cloud Run): se piden con la sesión y se muestran
+  // junto a las nuevas para no perder el historial que ya existía.
+  useEffect(() => {
+    let alive = true;
+    if (!photosPatientId) {
+      setLegacyPairs([]);
+      return;
+    }
+    fetchLegacyPairs(photosPatientId).then((pairs) => {
+      if (alive) setLegacyPairs(pairs);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [photosPatientId]);
+
+  // Punto 21: el historial de fotos sale de los registros de seguimiento con foto,
+  // más las fotos que ya existían en el sistema anterior.
   const photoGroups = useMemo(
-    () => groupTrackingPhotos(logs.filter((log) => log.patientUserId === photosPatientId)),
-    [logs, photosPatientId]
+    () =>
+      groupPhotos(
+        mergeTrackingPhotos(
+          logs.filter((log) => log.patientUserId === photosPatientId),
+          legacyPairs
+        )
+      ),
+    [logs, photosPatientId, legacyPairs]
   );
 
   const handleArchivePhoto = async (photo: TrackingPhoto) => {
@@ -198,6 +224,39 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       setLabelBusy(null);
     }
   };
+
+  // Archivado automático (punto 21): cuando Admin o Gerente abre el Seguimiento de un
+  // paciente, las fotos que pasan de MAX_TRACKING_PHOTOS se archivan en Drive y recién
+  // entonces se borran de la app. El botón queda como respaldo manual.
+  const autoArchivedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isManager || !photosPatientId) return;
+    const pending = [...photoGroups.values()]
+      .flatMap((list) => list.slice(0, Math.max(0, list.length - MAX_TRACKING_PHOTOS)))
+      .filter((photo) => photo.source === 'app' && !autoArchivedRef.current.has(photo.mediaId));
+    if (pending.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const photo of pending) {
+        if (cancelled) return;
+        autoArchivedRef.current.add(photo.mediaId);
+        setArchiveBusy(photo.mediaId);
+        setArchiveError(null);
+        try {
+          await archiveTrackingPhoto(photo);
+          clearETagCache('/api/treatment-logs');
+          onRefresh();
+          setFeedback(`Foto del ${formatPhotoDate(photo.date)} archivada en Google Drive.`);
+        } catch (err) {
+          setArchiveError(err instanceof Error ? err.message : 'No se pudo archivar la foto.');
+        }
+      }
+      if (!cancelled) setArchiveBusy(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isManager, photosPatientId, photoGroups, onRefresh]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -547,7 +606,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                       const isNewest = index === visible.length - 1;
                       const current = photoLabels.get(photo.mediaId);
                       return (
-                        <div key={photo.mediaId} className="space-y-1.5">
+                        <div key={photo.key} className="space-y-1.5">
                           <PhotoTile photo={photo} label={isNewest ? 'Después' : 'Antes'} />
                           <div className="flex flex-wrap items-center gap-1">
                             {current && !isPatient && (
@@ -605,18 +664,22 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                       {isManager && (
                         <div className="mt-2 space-y-1">
                           {pending.map((photo) => (
-                            <div key={photo.mediaId} className="flex items-center justify-between gap-2">
+                            <div key={photo.key} className="flex items-center justify-between gap-2">
                               <span className="text-[11px] text-[#1d1822]/70 tabular-nums">
                                 {formatPhotoDate(photo.date)}
                               </span>
-                              <button
-                                type="button"
-                                disabled={!!archiveBusy}
-                                onClick={() => handleArchivePhoto(photo)}
-                                className="min-h-[26px] rounded-lg border border-[#e5dce9] bg-white px-2 text-[11px] font-bold text-[#412a56] cursor-pointer"
-                              >
-                                Archivar en Drive
-                              </button>
+                              {photo.source === 'app' ? (
+                                <button
+                                  type="button"
+                                  disabled={!!archiveBusy}
+                                  onClick={() => handleArchivePhoto(photo)}
+                                  className="min-h-[26px] rounded-lg border border-[#e5dce9] bg-white px-2 text-[11px] font-bold text-[#412a56] cursor-pointer"
+                                >
+                                  Archivar en Drive
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-[#1d1822]/55">Sistema anterior</span>
+                              )}
                             </div>
                           ))}
                         </div>
