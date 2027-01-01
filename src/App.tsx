@@ -206,6 +206,11 @@ export default function App() {
   const [toast, setToast] = useState<{ title: string; body: string } | null>(null);
   // Se incrementa cuando cambia un horario ocupado: solo refresca la fecha visible.
   const [slotTick, setSlotTick] = useState(0);
+  // Punto 23: desde la ficha del paciente se puede agendar su próxima cita o bloquear horas.
+  const [reservationsFocus, setReservationsFocus] = useState<{
+    patientId: string;
+    tab: 'agendar' | 'bloqueos';
+  } | null>(null);
 
   // Gestión de servicios/puntos directamente en la pestaña Puntos
   const [ptsNewSpecId, setPtsNewSpecId] = useState('');
@@ -1545,6 +1550,8 @@ export default function App() {
                     giftCards={giftCards}
                     allUsers={allUsers}
                     slotTick={slotTick}
+                    initialTab={reservationsFocus?.tab}
+                    initialPatientId={reservationsFocus?.patientId}
                     onRefreshData={() => loadProtectedData(user)}
                   />
                 )}
@@ -1556,6 +1563,10 @@ export default function App() {
                   logs={treatmentLogs}
                   patients={patientsList}
                   onRefresh={() => loadProtectedData(user)}
+                  onOpenReservations={(patientId, tab) => {
+                    setReservationsFocus({ patientId, tab });
+                    setActiveTab('reservas');
+                  }}
                 />
               )}
 
