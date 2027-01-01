@@ -635,15 +635,14 @@ export default function App() {
 
   if (!bootstrap) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6 text-center">
-        <img src="/pwa-192x192.png" alt="VESO" className="h-16 w-16 rounded-full object-cover" />
-        <h1 className="mt-4 text-lg font-bold text-[#412a56]">VESO Integral</h1>
-        <p className="mt-2 text-sm text-[#1d1822]/75">{bootError || 'Cargando información de la clínica…'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#422556] px-6 text-center">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" aria-hidden />
+        <p className="mt-4 text-sm font-semibold text-white/80">{bootError || 'Cargando…'}</p>
         {bootError && (
           <button
             type="button"
             onClick={loadBootstrap}
-            className="mt-4 min-h-[44px] rounded-xl bg-[#412a56] px-5 text-sm font-semibold text-white"
+            className="mt-4 min-h-[44px] rounded-xl bg-white px-5 text-sm font-semibold text-[#422556]"
           >
             Reintentar
           </button>
