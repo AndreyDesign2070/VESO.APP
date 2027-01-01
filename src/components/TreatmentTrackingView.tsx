@@ -15,7 +15,7 @@ import {
   uploadTrackingPhoto,
   type TrackingPhoto,
 } from '../lib/vesoPhotoHistory';
-import type { PublicUser, SiteConfig, TreatmentPhotoPair, TreatmentProgressEntry } from '../lib/types';
+import type { PublicUser, SiteConfig, SpecialtyItem, TreatmentPhotoPair, TreatmentProgressEntry } from '../lib/types';
 
 interface TreatmentTrackingViewProps {
   user: PublicUser;
@@ -88,6 +88,9 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   const [patientSearch, setPatientSearch] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
   const [conditionName, setConditionName] = useState(user.diseases[0] || '');
+  // Punto 25: primero se elige la especialidad; las fotos quedan dentro de ella.
+  const [specialty, setSpecialty] = useState('');
+  const [specialties, setSpecialties] = useState<SpecialtyItem[]>([]);
   const [score, setScore] = useState(6);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -146,6 +149,20 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       setArchiveBusy(null);
     }
   };
+
+  useEffect(() => {
+    let alive = true;
+    apiRequest<{ data?: SpecialtyItem[] }>('/api/specialties')
+      .then((res) => {
+        if (!alive) return;
+        const list = (res?.data || []).filter((s) => s && s.isActive !== false && !s.deletedAt);
+        setSpecialties(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const filteredPatients = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
@@ -308,6 +325,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         method: 'POST',
         body: JSON.stringify({
           conditionName,
+          ...(specialty ? { specialty } : {}),
           score,
           title,
           notes,
@@ -383,6 +401,23 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         <form onSubmit={handleSave} className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-4">
           <h3 className="text-base font-bold text-[#412a56]">Registrar nuevo avance</h3>
           <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#412a56]">Especialidad *</label>
+              <select
+                required
+                value={specialty}
+                onChange={(e) => setSpecialty(e.target.value)}
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
+              >
+                <option value="">Elige la especialidad de este avance</option>
+                {specialties.map((spec) => (
+                  <option key={spec.id} value={spec.name}>{spec.name}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-[#1d1822]/60">
+                Las fotos de este avance quedan guardadas dentro de la especialidad que elijas.
+              </p>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-[#412a56]">Enfermedad o condición *</label>
               <input
