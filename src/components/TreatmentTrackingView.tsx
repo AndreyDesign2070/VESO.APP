@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2 } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
+import { ClinicalNotesCard } from './ClinicalNotesCard';
 import { PatientFeedback } from './PatientFeedback';
 import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
@@ -186,7 +187,12 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   const visibleLogs = useMemo(() => {
     // Logros y feedback tienen su propia seccion: no son avances de tratamiento.
     const base = logs.filter(
-      (l) => l.kind !== 'logro' && l.kind !== 'feedback' && l.kind !== 'etiqueta_foto'
+      (l) =>
+        l.kind !== 'logro' &&
+        l.kind !== 'feedback' &&
+        l.kind !== 'etiqueta_foto' &&
+        l.kind !== 'nota_privada' &&
+        l.kind !== 'indicacion'
     );
     if (isPatient) return base;
     if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
@@ -399,6 +405,21 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         patientUserId={isPatient ? user.id : selectedPatientId}
         isPatient={isPatient}
       />
+
+      {/* Punto 23: indicaciones para el paciente y notas privadas de la consulta */}
+      {(isPatient || selectedPatientId) && (
+        <ClinicalNotesCard
+          user={user}
+          logs={logs}
+          patientUserId={isPatient ? user.id : selectedPatientId}
+          patientName={
+            isPatient ? user.fullName : patients.find((p) => p.id === selectedPatientId)?.fullName || ''
+          }
+          isPatient={isPatient}
+          canManage={isManager}
+          onRefresh={onRefresh}
+        />
+      )}
 
       {/* Formulario EXCLUSIVO para el paciente */}
       {isPatient && (
