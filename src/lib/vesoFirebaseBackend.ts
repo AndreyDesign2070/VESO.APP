@@ -220,7 +220,7 @@ const SITE_ONLY_KEYS = new Set([
   'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
   'aboutTitle', 'aboutSummary', 'mission', 'vision', 'values', 'contactPhone',
   'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
-  'contactInstagram', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
+  'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
   'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
   'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
   'skinConditions', 'gallery',
@@ -1144,7 +1144,7 @@ export async function handleVesoApiRequest<T>(
       'appIconUrl', 'collaboratorAppIconUrl', 'splashImageUrl', 'scheduleDays', 'scheduleHours', 'scheduleNotes',
       'aboutTitle', 'aboutSummary', 'mission', 'vision', 'contactPhone',
       'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
-      'contactInstagram', 'contactMapUrl', 'paymentIntro',
+      'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro',
       'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
       'giftCardImageUrl',
     ]) {
@@ -1188,6 +1188,8 @@ export async function handleVesoApiRequest<T>(
       ['contactEmail', 200, 'Correo'],
       ['contactAddress', 1000, 'Dirección'],
       ['contactInstagram', 500, 'Instagram'],
+      ['contactFacebook', 500, 'Facebook'],
+      ['contactTikTok', 500, 'TikTok'],
       ['contactMapUrl', 4000, 'URL del mapa'],
       ['paymentIntro', 4000, 'Introducción pagos'],
       ['policyTitle', 400, 'Título políticas'],
@@ -2896,6 +2898,26 @@ export async function handleVesoApiRequest<T>(
       }).catch(() => undefined);
     }
     return handleVesoApiRequest<T>(`/api/qr/lookup/${encodeURIComponent(code)}`);
+  }
+
+  // Punto 35 del Word: los enlaces de redes sociales los pueden cambiar Admin, Gerente y Empleado.
+  // Se guardan en config/site con el resto de la configuracion, pero esta ruta solo toca esas tres claves.
+  if (pathname === '/api/social-links' && method === 'PUT') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    if (!['superadmin', 'admin', 'gerente', 'empleado'].includes(me.role)) {
+      throw new Error('No tienes permiso para cambiar los enlaces de redes sociales.');
+    }
+    const clean = (v: unknown) => String(v ?? '').trim().slice(0, 500);
+    const patch = {
+      contactInstagram: clean(body.instagram),
+      contactFacebook: clean(body.facebook),
+      contactTikTok: clean(body.tiktok),
+      updatedAt: nowIso(),
+    };
+    await setDoc(doc(firestoreDb, 'config', 'site'), patch, { merge: true });
+    await logAudit(me, 'redes_sociales', 'config', 'site', 'Actualizo los enlaces de redes sociales').catch(() => undefined);
+    return { ok: true, config: patch } as T;
   }
 
   // ---------- 10. BOOKINGS & NON-PII OCCUPIED SLOTS ----------
