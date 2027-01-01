@@ -1111,6 +1111,16 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                               {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                             </button>
                           )}
+                          {canManageAdmins && !isSuperAdminAccount(u) && u.id !== currentUser.id && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(u)}
+                              className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#c0243f] bg-white px-2.5 text-xs font-semibold text-[#c0243f] cursor-pointer"
+                              title="Eliminar definitivamente"
+                            >
+                              <UserX className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </>
                       ) : canManageAdmins ? (
                         <div className="flex items-center gap-1.5">
@@ -1124,9 +1134,9 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handlePurgeUser(u)}
-                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] px-2.5 text-xs font-semibold text-[#412a56] cursor-pointer"
-                            title="Eliminar definitivamente de la base de datos"
+                            onClick={() => setDeleteTarget(u)}
+                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#c0243f] bg-[#fff0f3] px-2.5 text-xs font-semibold text-[#c0243f] cursor-pointer"
+                            title="Eliminar definitivamente"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
