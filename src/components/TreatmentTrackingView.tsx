@@ -147,7 +147,9 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
 
   const visibleLogs = useMemo(() => {
     // Logros y feedback tienen su propia seccion: no son avances de tratamiento.
-    const base = logs.filter((l) => l.kind !== 'logro' && l.kind !== 'feedback');
+    const base = logs.filter(
+      (l) => l.kind !== 'logro' && l.kind !== 'feedback' && l.kind !== 'etiqueta_foto'
+    );
     if (isPatient) return base;
     if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
     return base;
@@ -159,6 +161,64 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
     if (progressLogs.length === 0) return 0;
     return progressLogs.reduce((acc, l) => acc + l.score, 0) / progressLogs.length;
   }, [visibleLogs]);
+
+  // Punto 22: etiquetas "mejor / peor" que el paciente pone a sus fotos.
+  // Se guardan como registros de seguimiento con kind 'etiqueta_foto' y el id de la foto.
+  const photoLabels = useMemo(() => {
+    const map = new Map<string, 'mejor' | 'peor'>();
+    logs
+      .filter((l) => l.kind === 'etiqueta_foto' && l.photoMediaId)
+      .slice()
+      .sort((a, b) => String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')))
+      .forEach((l) => {
+        const mediaId = String(l.photoMediaId);
+        const label: 'mejor' | 'peor' = l.title === 'Peor' ? 'peor' : 'mejor';
+        map.set(mediaId, label);
+      });
+    return map;
+  }, [logs]);
+
+  const [labelBusy, setLabelBusy] = useState<string | null>(null);
+
+  const handleLabelPhoto = async (
+    pair: TreatmentPhotoPair,
+    slot: TreatmentPhotoSlot,
+    label: 'mejor' | 'peor'
+  ) => {
+    if (!isPatient) return;
+    const photo = slot === 'before' ? pair.before : pair.after;
+    if (!photo?.mediaId) return;
+    const key = `${pair.id}:${slot}`;
+    if (labelBusy) return;
+    setLabelBusy(key);
+    setFeedback(null);
+    try {
+      await apiRequest('/api/treatment-logs', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'etiqueta_foto',
+          conditionName: pair.conditionName,
+          score: label === 'mejor' ? 10 : 1,
+          title: label === 'mejor' ? 'Mejor' : 'Peor',
+          notes: '',
+          photoMediaId: photo.mediaId,
+        }),
+      });
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback({
+        ok: true,
+        text: `Foto marcada como ${label === 'mejor' ? 'mejor' : 'peor'} resultado.`,
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.',
+      });
+    } finally {
+      setLabelBusy(null);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -499,8 +559,64 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <PhotoThumb pairId={pair.id} slot="before" photo={pair.before} label="Antes" />
-                  <PhotoThumb pairId={pair.id} slot="after" photo={pair.after} label="Después" />
+                  {(['before', 'after'] as const).map((slot) => {
+                    const photo = slot === 'before' ? pair.before : pair.after;
+                    const current = photo?.mediaId ? photoLabels.get(photo.mediaId) : undefined;
+                    const key = `${pair.id}:${slot}`;
+                    return (
+                      <div key={slot} className="space-y-1.5">
+                        <PhotoThumb
+                          pairId={pair.id}
+                          slot={slot}
+                          photo={photo}
+                          label={slot === 'before' ? 'Antes' : 'Después'}
+                        />
+                        {photo && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {current && (
+                              <span
+                                className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                                  current === 'mejor'
+                                    ? 'bg-[#412a56] text-[#ffb5c0]'
+                                    : 'border border-[#e290a5] bg-[#fff0f3] text-[#412a56]'
+                                }`}
+                              >
+                                {current === 'mejor' ? 'Mejor' : 'Peor'}
+                              </span>
+                            )}
+                            {isPatient && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={labelBusy === key}
+                                  onClick={() => handleLabelPhoto(pair, slot, 'mejor')}
+                                  className={`min-h-[26px] rounded-lg px-2 text-[11px] font-bold cursor-pointer ${
+                                    current === 'mejor'
+                                      ? 'bg-[#412a56] text-[#ffb5c0]'
+                                      : 'border border-[#e5dce9] bg-white text-[#412a56]'
+                                  }`}
+                                >
+                                  Mejor
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={labelBusy === key}
+                                  onClick={() => handleLabelPhoto(pair, slot, 'peor')}
+                                  className={`min-h-[26px] rounded-lg px-2 text-[11px] font-bold cursor-pointer ${
+                                    current === 'peor'
+                                      ? 'border border-[#e290a5] bg-[#fff0f3] text-[#412a56]'
+                                      : 'border border-[#e5dce9] bg-white text-[#412a56]'
+                                  }`}
+                                >
+                                  Peor
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}
