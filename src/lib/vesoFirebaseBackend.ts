@@ -3627,6 +3627,15 @@ export async function handleVesoApiRequest<T>(
     return { ok: true } as T;
   }
 
+  // Pedido de gerencia: una meta equivocada tambien se puede borrar (Admin y Gerente).
+  if (pathname.startsWith('/api/goals/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para borrar metas.');
+    const id = pathname.split('/')[3];
+    await deleteDoc(doc(firestoreDb, 'goals', id));
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
     const id = pathname.split('/')[3];
     await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso(), notCompletedByName: null, notCompletedAt: null });
