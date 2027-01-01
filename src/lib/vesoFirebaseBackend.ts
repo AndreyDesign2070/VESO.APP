@@ -3212,6 +3212,12 @@ export async function handleVesoApiRequest<T>(
     if (r) return r;
   }
 
+  // Punto 8 del Word: registro de logros de pacientes.
+  if (pathname.startsWith('/api/achievements')) {
+    const r = await handleSimpleCrud('/api/achievements', 'patientAchievements', 'ach');
+    if (r) return r;
+  }
+
   // ---------- 12. TREATMENT LOGS ----------
   if (pathname === '/api/treatment-logs' && method === 'GET') {
     const me = await getCurrentProfile();
