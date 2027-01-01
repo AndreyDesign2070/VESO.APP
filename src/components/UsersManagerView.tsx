@@ -18,11 +18,11 @@ import {
   MessageCircle,
   RefreshCw,
 } from 'lucide-react';
+import { saveSkinConditions, useSkinConditions } from '../lib/skinConditions';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PasswordInput } from './PasswordInput';
 import type { CollaboratorPartner, PasswordResetRequestItem, PublicUser, UserRole } from '../lib/types';
 
-const SKIN_CONDITIONS = ['Psoriasis', 'Vitíligo', 'Dermatitis atópica', 'Melasma', 'Acné'];
 
 interface UsersManagerViewProps {
   currentUser: PublicUser;
@@ -46,6 +46,32 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   collaborators,
   onRefresh,
 }) => {
+  // Punto 20/21: lista de condiciones de la piel editable desde la app.
+  const { conditions: skinConditions, setConditions: setSkinConditions } = useSkinConditions();
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogDraft, setCatalogDraft] = useState('');
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const handleSaveCatalog = async () => {
+    setCatalogBusy(true);
+    setCatalogError(null);
+    try {
+      const list = catalogDraft
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const saved = await saveSkinConditions(list);
+      setSkinConditions(saved);
+      setCatalogOpen(false);
+    } catch (err) {
+      setCatalogError(
+        err instanceof Error ? err.message : 'No se pudo guardar la lista de condiciones.'
+      );
+    } finally {
+      setCatalogBusy(false);
+    }
+  };
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'todos' | 'inactivos' | UserRole>('todos');
   const [showCreate, setShowCreate] = useState(false);
@@ -746,19 +772,74 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                     { value: diseasesText2, set: setDiseasesText2, n: 2 },
                     { value: diseasesText3, set: setDiseasesText3, n: 3 },
                   ].map((slot) => (
-                    <select
+                    <input
                       key={slot.n}
+                      list="skin-conditions-nuevo"
                       value={slot.value}
                       onChange={(e) => slot.set(e.target.value)}
+                      placeholder={slot.n === 1 ? 'Busca o escribe la condición' : `Condición ${slot.n} (opcional)`}
                       className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none"
-                    >
-                      <option value="">{slot.n === 1 ? 'Ninguna / No aplica' : `Condición ${slot.n} (opcional)`}</option>
-                      {SKIN_CONDITIONS.filter((c) => !slot.value || c === slot.value || ![diseasesText, diseasesText2, diseasesText3].includes(c)).map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
+                    />
                   ))}
+                  <datalist id="skin-conditions-nuevo">
+                    {skinConditions.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[#1d1822]/60">
+                      Elige de la lista o escribe otra condición.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogDraft(skinConditions.join('\n'));
+                        setCatalogError(null);
+                        setCatalogOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#412a56] underline cursor-pointer"
+                    >
+                      Editar lista
+                    </button>
+                  </div>
                 </div>
+
+                {catalogOpen && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                    <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4">
+                      <p className="text-sm font-bold text-[#412a56]">Condiciones de la piel</p>
+                      <p className="text-[11px] text-[#1d1822]/65">
+                        Una por línea. Esta lista se usa en el registro y en la ficha del paciente.
+                      </p>
+                      <textarea
+                        rows={10}
+                        value={catalogDraft}
+                        onChange={(e) => setCatalogDraft(e.target.value)}
+                        className="w-full rounded-xl border border-[#e5dce9] p-3 text-sm"
+                      />
+                      {catalogError && (
+                        <p className="text-[11px] font-semibold text-[#b3243b]">{catalogError}</p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCatalogOpen(false)}
+                          className="min-h-[38px] rounded-xl border border-[#e5dce9] px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={catalogBusy}
+                          onClick={handleSaveCatalog}
+                          className="min-h-[38px] rounded-xl bg-[#412a56] px-4 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+                        >
+                          {catalogBusy ? 'Guardando…' : 'Guardar lista'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             <label className="flex min-h-[42px] items-center gap-2 self-end rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56]">
@@ -1118,21 +1199,20 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                     { value: editDiseases2, set: setEditDiseases2, n: 2 },
                     { value: editDiseases3, set: setEditDiseases3, n: 3 },
                   ].map((slot) => (
-                    <select
+                    <input
                       key={slot.n}
+                      list="skin-conditions-editar"
                       value={slot.value}
                       onChange={(e) => slot.set(e.target.value)}
+                      placeholder={slot.n === 1 ? 'Busca o escribe la condición' : `Condición ${slot.n} (opcional)`}
                       className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
-                    >
-                      <option value="">{slot.n === 1 ? 'Ninguna / No aplica' : `Condición ${slot.n} (opcional)`}</option>
-                      {SKIN_CONDITIONS.filter((c) => !slot.value || c === slot.value || ![editDiseases, editDiseases2, editDiseases3].includes(c)).map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                      {slot.value && !SKIN_CONDITIONS.includes(slot.value) && (
-                        <option value={slot.value}>{slot.value}</option>
-                      )}
-                    </select>
+                    />
                   ))}
+                  <datalist id="skin-conditions-editar">
+                    {skinConditions.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
             )}

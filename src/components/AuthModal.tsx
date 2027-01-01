@@ -1,3 +1,4 @@
+import { useSkinConditions } from '../lib/skinConditions';
 import React, { useState } from 'react';
 import { X, Lock, UserPlus, LogIn, QrCode, KeyRound, CheckCircle2, MessageCircle } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
@@ -23,6 +24,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  // Catálogo editable de condiciones de la piel (Configuración > Condiciones).
+  const { conditions: skinConditions } = useSkinConditions();
   const [mode, setMode] = useState<'login' | 'register' | 'updatePassword'>(initialMode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -515,7 +518,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               const isDiseases = fld.key === 'enfermedades';
               const isSkin = fld.key === 'tipoPiel';
               const resolvedOptions = isDiseases
-                ? ['Psoriasis', 'Vitíligo', 'Dermatitis atópica', 'Melasma', 'Acné']
+                ? skinConditions
                 : isSkin && !fld.options.includes('No estoy seguro')
                   ? [...fld.options, 'No estoy seguro']
                   : fld.options;
@@ -525,7 +528,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <label className="block text-xs font-semibold text-[#412a56]">
                     {fld.label} {fld.required ? '*' : ''}
                   </label>
-                  {isDiseases || fld.type === 'select' ? (
+                  {isDiseases ? (
+                    <>
+                      <input
+                        required={fld.required}
+                        list="skin-conditions-registro"
+                        value={formResponses[fld.key] || ''}
+                        onChange={(e) => setFormResponses((p) => ({ ...p, [fld.key]: e.target.value }))}
+                        placeholder="Busca o escribe tu condición"
+                        className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] bg-white px-3.5 text-sm focus:border-[#412a56] focus:outline-none"
+                      />
+                      <datalist id="skin-conditions-registro">
+                        {skinConditions.map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                      <p className="mt-1 text-[11px] text-[#1d1822]/60">
+                        Elige de la lista o escribe tu condición si no aparece.
+                      </p>
+                    </>
+                  ) : fld.type === 'select' ? (
                     <select
                       required={fld.required}
                       value={formResponses[fld.key] || ''}
