@@ -236,7 +236,11 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
     const pending = [...photoGroups.values()]
       .flatMap((list) => list.slice(0, Math.max(0, list.length - MAX_TRACKING_PHOTOS)))
       .filter((photo) => photo.source === 'app' && !autoArchivedRef.current.has(photo.mediaId));
-    if (pending.length === 0) return;
+    if (pending.length === 0) {
+      // Nada por archivar: apagar el aviso (la vuelta anterior pudo quedar cortada).
+      setArchiveBusy(null);
+      return;
+    }
     let cancelled = false;
     (async () => {
       for (const photo of pending) {
