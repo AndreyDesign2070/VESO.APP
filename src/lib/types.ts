@@ -98,7 +98,16 @@ export interface SiteConfig {
   dataHandlingTitle: string;
   dataHandlingText: string;
   vipMonthlyPrice: number;
-  vipTiers?: Array<{ id: string; name: string; monthlyPrice: number; description?: string }>;
+  vipTiers?: Array<{
+    id: string;
+    name: string;
+    monthlyPrice: number;
+    description?: string;
+    /** Saldo (USD) que se acumula en la VESO Wallet del paciente al confirmar cada pago del plan. */
+    walletCreditUsd?: number;
+    /** Puntos que se acumulan en la VESO Wallet del paciente al confirmar cada pago del plan. */
+    points?: number;
+  }>;
   vipBenefitsSummary: string[];
   giftCardImageUrl?: string;
   driveRootFolderId?: string | null;
