@@ -67,6 +67,8 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  // Punto 28: dos pestañas, primero se elige VESO Wallet o Planes VIP.
+  const [memberTab, setMemberTab] = useState<'wallet' | 'planes'>('wallet');
 
   // Solicitudes formales de Gift Card VESO
   const [requests, setRequests] = useState<GiftCardRequest[]>([]);
@@ -918,7 +920,29 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         )}
       </div>
 
-      {isManager && (
+      {/* Punto 28: dos pestañas, VESO Wallet y Planes VIP */}
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-[#e5dce9] bg-white p-1.5">
+        {([
+          { id: 'wallet' as const, label: 'VESO Wallet', hint: 'Saldo, puntos y Gift Cards' },
+          { id: 'planes' as const, label: 'Planes VIP', hint: 'AURA · DERMALUX · ELIXIR' },
+        ]).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setMemberTab(t.id)}
+            className={`flex-1 min-h-[46px] rounded-xl px-3 py-1.5 text-left transition-colors cursor-pointer ${
+              memberTab === t.id ? 'bg-[#412a56] text-white' : 'bg-[#fff0f3] text-[#412a56] hover:bg-[#ffe4ea]'
+            }`}
+          >
+            <span className="block text-sm font-bold">{t.label}</span>
+            <span className={`block text-[11px] ${memberTab === t.id ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
+              {t.hint}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {memberTab === 'wallet' && isManager && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
           <div className="rounded-3xl border border-[#ffb5c0] bg-[#fff0f3] p-4 veso-bento-card">
             <p className="text-[11px] font-bold text-[#412a56]/75">Solicitudes pendientes</p>
@@ -957,7 +981,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Planes VIP (AURA / DERMALUX / ELIXIR): el paciente los solicita desde aquí */}
-      {(config.vipTiers || []).length > 0 && (
+      {memberTab === 'planes' && (config.vipTiers || []).length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
           {(config.vipTiers || []).map((tier, idx) => {
             const myPlan = myPlans.find(
@@ -1044,7 +1068,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Sección exclusiva VESO Wallet para pacientes */}
-      {isPatient && (
+      {memberTab === 'wallet' && isPatient && (
         <div className="overflow-hidden rounded-3xl bg-[#412a56] p-6 text-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-xl">
@@ -1078,7 +1102,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Solicitudes pendientes para Gerente / Admin / SuperAdmin */}
-      {isManager && (
+      {memberTab === 'wallet' && isManager && (
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
@@ -1175,7 +1199,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Registro de planes (personal operativo) */}
-      {isOperational && (
+      {memberTab === 'planes' && isOperational && (
         <div className="space-y-3 rounded-3xl border border-[#e5dce9] bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
@@ -1393,7 +1417,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Historial de solicitudes propias y regalos para el paciente (con etiquetas PEDIDO / RECARGA / REGALO) */}
-      {isPatient && (requests.length > 0 || myGiftMovements.length > 0) && (
+      {memberTab === 'wallet' && isPatient && (requests.length > 0 || myGiftMovements.length > 0) && (
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-3">
           <h3 className="text-base font-bold text-[#412a56]">Mis solicitudes y movimientos de VESO Wallet</h3>
           <div className="divide-y divide-[#e5dce9]">
@@ -1470,7 +1494,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Gift Cards Digitales */}
-      {user && (
+      {memberTab === 'wallet' && user && (
         <div className="space-y-4">
           <h3 className="text-base font-bold text-[#412a56]">
             {isManager ? 'VESO Wallets y Gift Cards emitidas' : 'Mi VESO Wallet'}
@@ -1611,7 +1635,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Emitir Gift Card (Admin/Gerente) o Regalar temporal (Paciente) */}
-      {(isManager || isPatient) && (
+      {memberTab === 'wallet' && (isManager || isPatient) && (
         <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-5">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
             <Gift className="h-5 w-5 text-[#e290a5]" />
@@ -1820,7 +1844,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       )}
 
       {/* Aliados colaboradores VIP (resumen rápido) */}
-      {collaborators.length > 0 && (
+      {memberTab === 'wallet' && collaborators.length > 0 && (
         <div className="space-y-3 border-t border-[#e5dce9] pt-4">
           <div>
             <h3 className="text-base font-bold text-[#412a56]">Aliados colaboradores VIP</h3>
