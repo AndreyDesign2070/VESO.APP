@@ -117,7 +117,11 @@ export const GiftReceivedCard: React.FC<GiftReceivedCardProps> = ({ cards, confi
         onClick={onGoToWallet}
         className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#3e2b56] px-5 text-sm font-semibold text-white cursor-pointer"
       >
-        {gift.expired ? 'Solicitar mi VESO Wallet' : 'Usar mi regalo'}
+        {gift.card.giftCreditAppliedAt
+          ? 'Saldo acreditado en tu VESO Wallet'
+          : gift.expired
+            ? 'Solicitar mi VESO Wallet'
+            : 'Usar mi regalo'}
         <ArrowRight className="h-4 w-4" />
       </button>
     </div>
