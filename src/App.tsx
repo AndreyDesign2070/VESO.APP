@@ -57,6 +57,7 @@ import { initDiag } from './lib/diag';
 import { SplashScreen } from './components/SplashScreen';
 import { SocialLinksButtons, SocialLinksEditor } from './components/SocialLinks';
 import { GiftReceivedCard } from './components/GiftReceivedCard';
+import { specialtyIcon } from './lib/vesoSpecialtyIcons';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
 import { PlanPaymentReminderModal } from './components/PlanPaymentReminderModal';
@@ -1296,8 +1297,23 @@ export default function App() {
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <p className={idx === 0 ? 'text-lg sm:text-xl font-bold text-[#412a56]' : 'text-sm font-bold text-[#412a56]'}>
-                                  {spec.name}
+                                <p
+                                  className={
+                                    idx === 0
+                                      ? 'text-lg sm:text-xl font-bold text-[#412a56]'
+                                      : 'text-sm font-bold text-[#412a56]'
+                                  }
+                                >
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[#fdf1f1] text-[#f29499] ${
+                                        idx === 0 ? 'h-7 w-7' : 'h-6 w-6'
+                                      }`}
+                                    >
+                                      {specialtyIcon(spec.name, idx === 0 ? 'h-4 w-4' : 'h-3.5 w-3.5')}
+                                    </span>
+                                    {spec.name}
+                                  </span>
                                 </p>
                                 <p className={`mt-1 font-semibold text-[#e290a5] ${idx === 0 ? 'text-sm' : 'text-xs'}`}>
                                   {doctorNamesLabel(spec, '')}
