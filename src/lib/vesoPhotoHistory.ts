@@ -222,6 +222,19 @@ export async function loadPhotoUrl(photo: TrackingPhoto): Promise<string> {
 }
 
 /**
+ * Borra una foto de la app (punto 24: solo Admin y Gerente, con confirmación).
+ * El registro de avance se conserva sin foto.
+ */
+export async function deleteTrackingPhoto(photo: TrackingPhoto): Promise<void> {
+  if (photo.source !== 'app' || !photo.logId) {
+    throw new Error('Esta foto pertenece al sistema anterior y no se puede eliminar desde aquí.');
+  }
+  await deleteDoc(doc(firestoreDb, 'treatmentMedia', photo.mediaId));
+  dataUrlCache.delete(photo.mediaId);
+  await updateDoc(doc(firestoreDb, 'treatmentLogs', String(photo.logId)), { photoMediaId: '' });
+}
+
+/**
  * Archiva una foto antigua en Google Drive (carpeta de fotos) y, solo si el archivo
  * se creó, la borra de la app. El registro de avance se conserva sin foto.
  */
