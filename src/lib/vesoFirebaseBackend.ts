@@ -1040,8 +1040,13 @@ export async function handleVesoApiRequest<T>(
     const driveTarget = mapMediaPurposeToDriveTarget(purpose);
     const driveCfg = await fetchDriveConfig();
     const scriptUrl = String(driveCfg?.driveScriptUrl || '');
+    // Punto 42: los disenos de tarjetas y planes viven SOLO en Google Drive. La app guarda
+    // el enlace, nunca una copia en base64 dentro de la base. Si el enlace falla, la tarjeta
+    // se dibuja con su diseno por defecto (VesoDesignImage no pinta nada roto).
+    const soloEnlace = purpose === 'giftcard' || purpose === 'card';
     const inlineRenderable =
-      (purpose === 'giftcard' || purpose === 'card' || purpose === 'logo' || purpose === 'splash' || purpose === 'icon') &&
+      !soloEnlace &&
+      (purpose === 'logo' || purpose === 'splash' || purpose === 'icon') &&
       dataUrl.length <= 450000;
     if (driveTarget && validateDriveScriptUrl(scriptUrl)) {
       const uploadRes = await callAppsScript(scriptUrl, {
@@ -1060,6 +1065,10 @@ export async function handleVesoApiRequest<T>(
         driveUrl: uploadRes.url || driveImgUrl,
         sizeBytes: Math.round((base64Data.length * 3) / 4),
       } as T;
+    }
+
+    if (soloEnlace) {
+      throw new Error('Conecta Google Drive (Configuracion > Google Drive) para subir este diseno: la app guarda solo el enlace, no una copia dentro de la base.');
     }
 
     if (purpose === 'logo' && dataUrl.length > 450000) {
