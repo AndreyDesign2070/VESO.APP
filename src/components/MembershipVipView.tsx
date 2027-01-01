@@ -1117,7 +1117,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               alt="Dra. Verónica Solís Bowen"
               className="mx-auto h-44 w-auto object-contain object-bottom sm:h-52"
             />
-            <div className="absolute left-2 top-6 w-24 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:left-0 sm:top-10 sm:w-28">
+            <div className="absolute left-2 top-6 w-24 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:left-0 sm:top-24 sm:w-28">
               <p className="text-[8px] font-bold uppercase tracking-wider text-[#ffb5c0]">VESO Wallet</p>
               <p className="mt-1 text-[10px] font-bold">Membresía</p>
               <div className="mt-1 h-1.5 w-6 rounded bg-[#ffb5c0]/70" />
