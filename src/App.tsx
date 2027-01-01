@@ -56,6 +56,7 @@ import { syncPushSubscriptionSilently } from './lib/push';
 import { initDiag } from './lib/diag';
 import { SplashScreen } from './components/SplashScreen';
 import { SocialLinksButtons, SocialLinksEditor } from './components/SocialLinks';
+import { GiftReceivedCard } from './components/GiftReceivedCard';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
 import { PlanPaymentReminderModal } from './components/PlanPaymentReminderModal';
@@ -1031,6 +1032,14 @@ export default function App() {
             <Suspense fallback={<ScreenLoader />}>
               {activeTab === 'veso' && (
                 <div className="space-y-6 veso-fade-in">
+                  {/* Punto 43: aviso de regalo recibido (o de la gift card caducada) */}
+                  {user && user.role === 'paciente' && (
+                    <GiftReceivedCard
+                      cards={giftCards.filter((g) => g.ownerUserId === user.id)}
+                      config={config}
+                      onGoToWallet={() => navigate('membresias')}
+                    />
+                  )}
                   {/* Hero */}
                   <section className="relative overflow-hidden rounded-3xl bg-[#412a56] p-5 text-white sm:p-8 veso-mesh-bg veso-bento-card">
                     <span
