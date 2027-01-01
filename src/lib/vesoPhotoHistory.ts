@@ -229,6 +229,19 @@ export async function loadPhotoUrl(photo: TrackingPhoto): Promise<string> {
 }
 
 /**
+ * Punto 25: guarda la especialidad en el registro recién creado.
+ * Se hace con una actualización aparte porque el alta del registro la descarta.
+ */
+export async function attachSpecialtyToLog(logId: string, specialty: string): Promise<void> {
+  if (!logId || !specialty) return;
+  try {
+    await updateDoc(doc(firestoreDb, 'treatmentLogs', logId), { specialty });
+  } catch {
+    // Si la base no lo permite, el avance queda sin especialidad y no se rompe nada.
+  }
+}
+
+/**
  * Borra una foto de la app (punto 24: solo Admin y Gerente, con confirmación).
  * El registro de avance se conserva sin foto.
  */
