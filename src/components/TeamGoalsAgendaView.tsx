@@ -52,6 +52,8 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
   const [agStartTime, setAgStartTime] = useState('');
   const [agEndTime, setAgEndTime] = useState('');
   const [agNotes, setAgNotes] = useState('');
+  // Punto 2 del Word: una entrada de la agenda del personal tambien se puede editar.
+  const [editingAgendaId, setEditingAgendaId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -155,32 +157,55 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     onRefresh();
   };
 
+  const resetAgendaForm = () => {
+    setAgTitle('');
+    setAgDate('');
+    setAgEnd('');
+    setAgStartTime('');
+    setAgEndTime('');
+    setAgNotes('');
+    setEditingAgendaId(null);
+  };
+
+  const startEditAgenda = (item: StaffAgendaEntry) => {
+    setEditingAgendaId(item.id);
+    setAgStaff(item.staffUserId);
+    setAgType(item.type);
+    setAgTitle(item.title);
+    setAgDate(item.date || '');
+    setAgEnd(item.endDate || '');
+    setAgStartTime(item.startTime || '');
+    setAgEndTime(item.endTime || '');
+    setAgNotes(item.notes || '');
+    setFeedback(null);
+  };
+
   const handleAddAgenda = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !agTitle.trim() || !agDate || !resolvedAgStaff) return;
     setBusy(true);
     try {
-      await apiRequest('/api/staff-agenda', {
-        method: 'POST',
-        body: JSON.stringify({
-          staffUserId: resolvedAgStaff,
-          type: agType,
-          title: agTitle,
-          date: agDate,
-          endDate: agEnd || agDate,
-          startTime: agStartTime,
-          endTime: agEndTime,
-          notes: agNotes,
-        }),
+      const payload = JSON.stringify({
+        staffUserId: resolvedAgStaff,
+        type: agType,
+        title: agTitle,
+        date: agDate,
+        endDate: agEnd || agDate,
+        startTime: agStartTime,
+        endTime: agEndTime,
+        notes: agNotes,
       });
-      setAgTitle('');
-      setAgDate('');
-      setAgEnd('');
-      setAgStartTime('');
-      setAgEndTime('');
-      setAgNotes('');
+      if (editingAgendaId) {
+        await apiRequest(`/api/staff-agenda/${editingAgendaId}`, { method: 'PUT', body: payload });
+        setFeedback({ ok: true, text: 'Registro de la agenda actualizado.' });
+      } else {
+        await apiRequest('/api/staff-agenda', { method: 'POST', body: payload });
+      }
+      resetAgendaForm();
       clearETagCache('/api/staff-agenda');
       onRefresh();
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar el registro.' });
     } finally {
       setBusy(false);
     }
@@ -491,8 +516,17 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                 disabled={busy || assignableStaff.length === 0}
                 className="min-h-[42px] rounded-xl bg-[#412a56] px-5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
-                Agregar registro
+                {editingAgendaId ? 'Guardar cambios' : 'Agregar registro'}
               </button>
+              {editingAgendaId && (
+                <button
+                  type="button"
+                  onClick={resetAgendaForm}
+                  className="min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-5 text-xs font-semibold text-[#412a56] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -517,14 +551,24 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                   </p>
                 </div>
                 {isManager && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAgenda(item.id)}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
-                    aria-label="Eliminar registro"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => startEditAgenda(item)}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-[#412a56] hover:bg-[#f6f3f8] cursor-pointer"
+                      aria-label="Editar registro"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAgenda(item.id)}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
+                      aria-label="Eliminar registro"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 )}
               </div>
             ))
