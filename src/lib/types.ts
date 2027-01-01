@@ -282,6 +282,10 @@ export interface OccupiedSlot {
   status: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
   bookingId: string;
   updatedAt: string;
+  /** Hora bloqueada por Admin/Gerente (reunión, viaje): se ve pero no se puede elegir. */
+  blocked?: boolean;
+  note?: string | null;
+  blockedByName?: string | null;
 }
 
 export interface BookingRecord {
