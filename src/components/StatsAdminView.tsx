@@ -1,8 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Users, Download, Database, ShieldCheck, Activity, RotateCcw, Plus, Trash2 } from 'lucide-react';
+import { BarChart3, Users, Download, Database, ShieldCheck, Activity, RotateCcw, Plus, Trash2, QrCode } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PasswordInput } from './PasswordInput';
 import type { CollaboratorPartner, PublicUser, StatsResponse, UserRole } from '../lib/types';
+
+// Punto 34 del Word: reporte de beneficio por colaborador.
+interface CollabReportRow {
+  collaboratorId: string;
+  name: string;
+  logoUrl: string;
+  scans: number;
+  people: number;
+  points: number;
+  lastScanAt: string;
+}
 
 interface StatsAdminViewProps {
   user: PublicUser;
@@ -41,6 +52,7 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
   const [auditLogs, setAuditLogs] = useState<Array<{ id: string; actorName: string; action: string; summary: string; at: string }>>([]);
   const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [collabReport, setCollabReport] = useState<CollabReportRow[]>([]);
 
   // Crear nuevo usuario por rol
   const [newFullName, setNewFullName] = useState('');
@@ -53,6 +65,8 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
   const loadStats = async () => {
     const data = await apiRequest<StatsResponse>('/api/stats', { useETag: false }).catch(() => null);
     if (data) setStats(data);
+    const rep = await apiRequest<{ rows: CollabReportRow[] }>('/api/reports/collaborators', { useETag: false }).catch(() => null);
+    if (rep) setCollabReport(rep.rows || []);
     if (isAdmin) {
       const aud = await apiRequest<{ data: typeof auditLogs }>('/api/audit-logs?limit=25', { useETag: false }).catch(() => null);
       if (aud) setAuditLogs(aud.data || []);
@@ -279,6 +293,47 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
               </div>
             </div>
           </div>
+
+            {/* Punto 34 del Word: beneficio por colaborador */}
+            <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[#412a56]">
+                <QrCode className="h-4 w-4 text-[#f29499]" />
+                Beneficio por colaborador
+              </h3>
+              <p className="mt-1 text-xs text-[#1d1822]/70">
+                Cuántas tarjetas escaneó cada colaborador y a cuántos pacientes distintos atendió. Un colaborador nuevo
+                aparece aquí solo, aunque todavía no tenga escaneos.
+              </p>
+              {collabReport.length === 0 ? (
+                <p className="py-3 text-center text-sm text-[#1d1822]/65">Todavía no hay escaneos registrados.</p>
+              ) : (
+                <div className="mt-3 divide-y divide-[#e5dce9]">
+                  {collabReport.map((r) => (
+                    <div key={r.collaboratorId} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#412a56]">{r.name}</p>
+                        <p className="text-[11px] text-[#1d1822]/65">
+                          {r.lastScanAt
+                            ? `Último escaneo: ${new Date(r.lastScanAt).toLocaleDateString('es-EC')}`
+                            : 'Sin escaneos todavía'}
+                          {r.points > 0 ? ` · ${r.points} puntos entregados` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-center">
+                        <div className="rounded-xl bg-[#f6f3f8] px-3 py-1.5">
+                          <p className="text-base font-bold text-[#412a56] tabular-nums">{r.people}</p>
+                          <p className="text-[10px] text-[#1d1822]/70">Pacientes</p>
+                        </div>
+                        <div className="rounded-xl bg-[#412a56] px-3 py-1.5 text-white">
+                          <p className="text-base font-bold tabular-nums">{r.scans}</p>
+                          <p className="text-[10px]">Escaneos</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
         </div>
       )}
 
