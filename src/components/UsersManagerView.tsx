@@ -66,7 +66,10 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [role, setRole] = useState<UserRole>('paciente');
   const [collaboratorId, setCollaboratorId] = useState('');
   const [isVip, setIsVip] = useState(false);
+  // Punto 20: hasta 3 enfermedades por paciente.
   const [diseasesText, setDiseasesText] = useState('');
+  const [diseasesText2, setDiseasesText2] = useState('');
+  const [diseasesText3, setDiseasesText3] = useState('');
 
   // Campos de edición
   const [editFullName, setEditFullName] = useState('');
@@ -77,6 +80,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [editCollabId, setEditCollabId] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editDiseases, setEditDiseases] = useState('');
+  const [editDiseases2, setEditDiseases2] = useState('');
+  const [editDiseases3, setEditDiseases3] = useState('');
 
   const [editError, setEditError] = useState<string | null>(null);
   const [showCleanupConfirm, setShowCleanupConfirm] = useState(false);
@@ -167,10 +172,14 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const diseases = diseasesText
-        .split(/[,;\n]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const diseases = Array.from(
+        new Set(
+          [diseasesText, diseasesText2, diseasesText3]
+            .flatMap((d) => d.split(/[,;\n]/))
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 3);
       await apiRequest('/api/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -192,6 +201,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
       setNationalId('');
       setPassword('');
       setDiseasesText('');
+      setDiseasesText2('');
+      setDiseasesText3('');
       setIsVip(false);
       setCollaboratorId('');
       setShowCreate(false);
@@ -214,7 +225,10 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     setEditVip(u.isVip);
     setEditCollabId(u.collaboratorId || '');
     setEditPassword('');
-    setEditDiseases((u.diseases || []).join(', '));
+    const dList = (u.diseases || []).filter(Boolean);
+    setEditDiseases(dList[0] || '');
+    setEditDiseases2(dList[1] || '');
+    setEditDiseases3(dList[2] || '');
     setEditError(null);
   };
 
@@ -233,10 +247,14 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         isVip: editVip,
         collaboratorId: editRole === 'colaborador' ? editCollabId || null : null,
         diseases: editRole === 'paciente'
-          ? editDiseases
-              .split(/[,;\n]/)
-              .map((s) => s.trim())
-              .filter(Boolean)
+          ? Array.from(
+              new Set(
+                [editDiseases, editDiseases2, editDiseases3]
+                  .flatMap((d) => d.split(/[,;\n]/))
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              )
+            ).slice(0, 3)
           : [],
       };
       if (editPassword.trim().length >= 6) {
@@ -719,13 +737,28 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             </div>
             {role === 'paciente' && (
               <div>
-                <label className="block text-xs font-semibold text-[#412a56]">6. Condición cutánea</label>
-                <select value={diseasesText} onChange={(e) => setDiseasesText(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none">
-                  <option value="">Ninguna / No aplica</option>
-                  {SKIN_CONDITIONS.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                <label className="block text-xs font-semibold text-[#412a56]">
+                  6. Condiciones de la piel (hasta 3)
+                </label>
+                <div className="mt-1 space-y-2">
+                  {[
+                    { value: diseasesText, set: setDiseasesText, n: 1 },
+                    { value: diseasesText2, set: setDiseasesText2, n: 2 },
+                    { value: diseasesText3, set: setDiseasesText3, n: 3 },
+                  ].map((slot) => (
+                    <select
+                      key={slot.n}
+                      value={slot.value}
+                      onChange={(e) => slot.set(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm focus:border-[#412a56] focus:outline-none"
+                    >
+                      <option value="">{slot.n === 1 ? 'Ninguna / No aplica' : `Condición ${slot.n} (opcional)`}</option>
+                      {SKIN_CONDITIONS.filter((c) => !slot.value || c === slot.value || ![diseasesText, diseasesText2, diseasesText3].includes(c)).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
                   ))}
-                </select>
+                </div>
               </div>
             )}
             <label className="flex min-h-[42px] items-center gap-2 self-end rounded-xl border border-[#e5dce9] bg-white px-3 text-xs font-semibold text-[#412a56]">
@@ -1041,7 +1074,11 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 onChange={(e) => {
                   const nextRole = e.target.value as UserRole;
                   setEditRole(nextRole);
-                  if (nextRole !== 'paciente') setEditDiseases('');
+                  if (nextRole !== 'paciente') {
+                    setEditDiseases('');
+                    setEditDiseases2('');
+                    setEditDiseases3('');
+                  }
                 }}
                 className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm disabled:opacity-60"
               >
@@ -1072,16 +1109,31 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
             )}
             {editRole === 'paciente' && (
               <div>
-                <label className="text-xs font-semibold text-[#412a56]">Condición cutánea</label>
-                <select value={editDiseases} onChange={(e) => setEditDiseases(e.target.value)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm">
-                  <option value="">Ninguna / No aplica</option>
-                  {SKIN_CONDITIONS.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                <label className="text-xs font-semibold text-[#412a56]">
+                  Condiciones de la piel (hasta 3)
+                </label>
+                <div className="mt-1 space-y-2">
+                  {[
+                    { value: editDiseases, set: setEditDiseases, n: 1 },
+                    { value: editDiseases2, set: setEditDiseases2, n: 2 },
+                    { value: editDiseases3, set: setEditDiseases3, n: 3 },
+                  ].map((slot) => (
+                    <select
+                      key={slot.n}
+                      value={slot.value}
+                      onChange={(e) => slot.set(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm"
+                    >
+                      <option value="">{slot.n === 1 ? 'Ninguna / No aplica' : `Condición ${slot.n} (opcional)`}</option>
+                      {SKIN_CONDITIONS.filter((c) => !slot.value || c === slot.value || ![editDiseases, editDiseases2, editDiseases3].includes(c)).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                      {slot.value && !SKIN_CONDITIONS.includes(slot.value) && (
+                        <option value={slot.value}>{slot.value}</option>
+                      )}
+                    </select>
                   ))}
-                  {editDiseases && !SKIN_CONDITIONS.includes(editDiseases) && (
-                    <option value={editDiseases}>{editDiseases}</option>
-                  )}
-                </select>
+                </div>
               </div>
             )}
             {(canManageAdmins || (currentUser.role === 'gerente' && editRole === 'paciente')) && (
