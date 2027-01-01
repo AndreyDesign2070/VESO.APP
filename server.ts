@@ -2712,6 +2712,15 @@ app.post('/api/goals', requireAuth, requireRole('superadmin', 'admin', 'gerente'
   res.status(201).json({ item });
 });
 
+app.delete('/api/goals/:id', requireAuth, requireRole('superadmin', 'admin', 'gerente'), (req, res) => {
+  const db = getDb();
+  const item = db.goals.find((g) => g.id === req.params.id && !g.deletedAt);
+  if (!item) return res.status(404).json({ error: 'Meta no encontrada.' });
+  item.deletedAt = new Date().toISOString();
+  persistDb(false);
+  res.json({ ok: true });
+});
+
 app.post('/api/goals/:id/check', requireAuth, requireRole('superadmin', 'admin', 'gerente', 'empleado', 'colaborador'), (req, res) => {
   const db = getDb();
   const item = db.goals.find((g) => g.id === req.params.id && !g.deletedAt);
