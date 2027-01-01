@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import { playVesoNotificationSound } from '../lib/sound';
-import { InstallAppButton } from './InstallAppModal';
 import { PasswordInput } from './PasswordInput';
 import type { PublicUser } from '../lib/types';
 
@@ -471,18 +470,7 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                 <p className="truncate text-xs text-[#ffb5c0]">Acceso exclusivo de escáner QR</p>
               </div>
             </div>
-            {/* Icono propio del colaborador: mismo sitio que el de la app (arriba a la derecha), en rosa,
-                y crea un acceso directo que abre solo el escáner. */}
-            <div className="shrink-0">
-              <InstallAppButton
-                label="Crear icono"
-                compact
-                appTitle="VESO Colaborador"
-                iconUrl={iconUrl}
-                variant="collab"
-                isCollaboratorOnly
-              />
-            </div>
+            {/* Punto 5 del Word: en la pantalla del colaborador no se muestra "Crear icono". */}
           </div>
         ) : (
           <div className="flex items-center gap-3 mb-4">
