@@ -17,6 +17,7 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  HeartHandshake,
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import type {
   PublicUser,
   SiteConfig,
 } from '../lib/types';
+import { canHaveFamiliarWallet, WALLET_FAMILIAR_BENEFITS } from '../lib/vesoWalletFamiliar';
 import {
   effectivePlanStatus,
   planBadgeLabel,
@@ -69,6 +71,11 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   // Punto 28: dos pestañas, primero se elige VESO Wallet o Planes VIP.
   const [memberTab, setMemberTab] = useState<'wallet' | 'planes'>('wallet');
+  // Punto 37: VESO Wallet Familiar del personal de la empresa.
+  const [familiarBusy, setFamiliarBusy] = useState(false);
+  const myFamiliarCard = (giftCards || []).find(
+    (g) => g.ownerUserId === user?.id && g.familiar === true && !g.deletedAt && g.status === 'activa'
+  );
 
   // Solicitudes formales de Gift Card VESO
   const [requests, setRequests] = useState<GiftCardRequest[]>([]);
@@ -682,6 +689,32 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     }
   };
 
+  const handleRequestFamiliar = async () => {
+    if (familiarBusy || !user) return;
+    setFamiliarBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest('/api/gift-card-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          requestType: 'familiar',
+          amountUsd: 10,
+          fullName: user.fullName,
+          note: 'VESO Wallet Familiar',
+        }),
+      });
+      await loadRequests();
+      setFeedback({
+        ok: true,
+        text: 'Solicitud de VESO Wallet Familiar enviada. Gerencia o administración la revisará.',
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
+    } finally {
+      setFamiliarBusy(false);
+    }
+  };
+
   const handleIssueVipCard = async () => {
     if (!isManager || !giftTargetId || busy) return;
     setBusy(true);
@@ -1092,6 +1125,52 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         </div>
       )}
 
+      {/* Punto 37: VESO Wallet Familiar para el personal de la empresa */}
+      {memberTab === 'wallet' && user && canHaveFamiliarWallet(user.role) && (
+        <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#f29499]">Exclusiva del personal VESO</p>
+              <h3 className="mt-1 flex items-center gap-2 text-lg font-bold text-[#412a56]">
+                <HeartHandshake className="h-5 w-5 text-[#f29499]" />
+                VESO Wallet Familiar
+              </h3>
+              <p className="mt-1 text-xs text-[#1d1822]/70">
+                Funciona igual que tu VESO Wallet (saldo, puntos y recargas), con estos beneficios ya incluidos:
+              </p>
+            </div>
+            {myFamiliarCard && (
+              <span className="rounded-xl bg-[#412a56] px-3 py-1.5 text-xs font-bold text-white">
+                Activa · {myFamiliarCard.code}
+              </span>
+            )}
+          </div>
+          <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+            {WALLET_FAMILIAR_BENEFITS.map((b) => (
+              <li key={b} className="flex items-start gap-2 text-sm text-[#1d1822]/85">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#f29499]" />
+                <span>{b}</span>
+              </li>
+            ))}
+          </ul>
+          {myFamiliarCard ? (
+            <p className="mt-3 text-xs font-semibold text-[#412a56] tabular-nums">
+              Saldo: ${myFamiliarCard.balanceUsd.toFixed(2)} · Puntos: {myFamiliarCard.points}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRequestFamiliar}
+              disabled={familiarBusy}
+              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#412a56] px-5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+            >
+              <HeartHandshake className="h-4 w-4" />
+              {familiarBusy ? 'Enviando…' : 'Solicitar VESO Wallet Familiar'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Sección exclusiva VESO Wallet para pacientes */}
       {memberTab === 'wallet' && isPatient && (
         <div className="overflow-hidden rounded-3xl bg-[#412a56] p-6 text-white">
@@ -1155,7 +1234,13 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                               : 'bg-[#412a56] text-white'
                         }`}
                       >
-                        {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
+                        {r.requestType === 'recarga'
+                          ? 'RECARGA'
+                          : r.requestType === 'regalo'
+                            ? 'REGALO'
+                            : r.requestType === 'familiar'
+                              ? 'WALLET FAMILIAR'
+                              : 'PEDIDO'}
                       </span>
                       <span className="text-xs text-[#1d1822]/65">@{r.requesterUsername} · CI {r.nationalId}</span>
                       {r.isFirstTime && r.bonusPoints > 0 && (
@@ -1457,7 +1542,13 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           : 'bg-[#412a56] text-white'
                       }`}
                     >
-                      {r.requestType === 'recarga' ? 'RECARGA' : r.requestType === 'regalo' ? 'REGALO' : 'PEDIDO'}
+                      {r.requestType === 'recarga'
+                        ? 'RECARGA'
+                        : r.requestType === 'regalo'
+                          ? 'REGALO'
+                          : r.requestType === 'familiar'
+                            ? 'WALLET FAMILIAR'
+                            : 'PEDIDO'}
                     </span>
                     <p className="font-bold text-[#412a56] tabular-nums">
                       ${r.amountUsd.toFixed(2)} USD · CI {r.nationalId}
