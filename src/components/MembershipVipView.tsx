@@ -1126,7 +1126,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   Plan VIP
                 </p>
                 <h3 className="mt-0.5 flex items-center gap-1.5 text-lg font-bold">
-                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${dark ? 'bg-white/15 text-[#f29499]' : 'bg-[#f29499]/20 text-[#3e2b56]'}`}>
+                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${dark ? 'bg-white/15 text-[#e290a5]' : 'bg-[#e290a5]/20 text-[#3e2b56]'}`}>
                     {idx === 2 ? <Crown className="h-4 w-4" /> : idx === 1 ? <Gem className="h-4 w-4" /> : <Star className="h-4 w-4" />}
                   </span>
                   {tier.name}
@@ -1206,9 +1206,9 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#f29499]">Exclusiva del personal VESO</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#e290a5]">Exclusiva del personal VESO</p>
               <h3 className="mt-1 flex items-center gap-2 text-lg font-bold text-[#412a56]">
-                <HeartHandshake className="h-5 w-5 text-[#f29499]" />
+                <HeartHandshake className="h-5 w-5 text-[#e290a5]" />
                 VESO Wallet Familiar
               </h3>
               <p className="mt-1 text-xs text-[#1d1822]/70">
@@ -1224,7 +1224,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
             {WALLET_FAMILIAR_BENEFITS.map((b) => (
               <li key={b} className="flex items-start gap-2 text-sm text-[#1d1822]/85">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#f29499]" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#e290a5]" />
                 <span>{b}</span>
               </li>
             ))}
