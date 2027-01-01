@@ -7,6 +7,7 @@ import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
   MAX_TRACKING_PHOTOS,
   archiveTrackingPhoto,
+  attachSpecialtyToLog,
   deleteTrackingPhoto,
   fetchLegacyPairs,
   groupPhotos,
@@ -321,17 +322,20 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         dimsText = `${uploaded.width}×${uploaded.height} px · ${kb} KB`;
         setLastPhotoDims(dimsText);
       }
-      await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
+      const created = await apiRequest<{ entry: TreatmentProgressEntry }>('/api/treatment-logs', {
         method: 'POST',
         body: JSON.stringify({
           conditionName,
-          ...(specialty ? { specialty } : {}),
           score,
           title,
           notes,
           photoMediaId,
         }),
       });
+      // Punto 25: la especialidad se guarda en el registro recién creado.
+      if (specialty && created?.entry?.id) {
+        await attachSpecialtyToLog(created.entry.id, specialty);
+      }
 
       setTitle('');
       setNotes('');
