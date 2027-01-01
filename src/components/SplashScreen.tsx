@@ -85,14 +85,13 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, videoUrl, 
   if (resolvedVideoUrl) {
     return (
       <div
-        className="fixed inset-0 z-50 overflow-hidden bg-[#3e2b56]"
+        className="fixed inset-0 z-50 overflow-hidden bg-[#422556]"
         role="status"
         aria-live="polite"
         aria-label="Cargando VESO Integral"
       >
         <video
           src={resolvedVideoUrl}
-          poster={resolvedImageUrl}
           autoPlay
           muted
           playsInline
@@ -144,7 +143,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, videoUrl, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-white"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#422556]"
       role="status"
       aria-live="polite"
       aria-label="Cargando VESO Integral"
@@ -160,38 +159,23 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, videoUrl, 
       />
 
       {/* Composición integrada edge-to-edge en celular y centrada con proporción limpia en escritorio */}
-      <div className="relative z-10 flex h-dvh w-full flex-col bg-white sm:max-w-[460px] sm:shadow-2xl">
-        <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden bg-white">
-          {resolvedVideoUrl ? (
-            <video
-              src={resolvedVideoUrl}
-              poster={resolvedImageUrl}
-              autoPlay
-              muted
-              playsInline
-              preload="auto"
-              aria-label="VESO Dermatología Integral"
-              className="h-full w-full object-cover object-center"
-              onEnded={finish}
-              onError={() => setVideoFailed(true)}
-            />
-          ) : (
-            <img
-              src={resolvedImageUrl}
-              alt="VESO Dermatología Integral — Tu piel en las mejores manos"
-              className="h-full w-full object-cover object-top"
-              referrerPolicy="no-referrer"
-            />
-          )}
-          {/* Degradado suave blanco en la parte inferior para fundir la imagen con el bloque de carga */}
+      <div className="relative z-10 flex h-dvh w-full flex-col bg-[#422556] sm:max-w-[460px] sm:shadow-2xl">
+        <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden bg-[#422556]">
+          <img
+            src="/assets/aistudio/ICONO_APP_f002790b.png"
+            alt="VESO Integral"
+            className="h-28 w-28 object-contain"
+            referrerPolicy="no-referrer"
+          />
+          {/* Degradado morado para fundir el logo con el bloque de carga */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white via-white/80 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#422556] via-[#422556]/80 to-transparent"
           />
         </div>
 
         {/* Bloque de carga: spinner radial morado-rosa, "Cargando..." cursiva y barra cápsula morada */}
-        <div className="relative z-10 -mt-3 flex w-full shrink-0 flex-col items-center bg-white px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 sm:pb-6">
+        <div className="relative z-10 -mt-3 flex w-full shrink-0 flex-col items-center bg-[#422556] px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1 sm:pb-6">
           <svg
             viewBox="0 0 64 64"
             className="h-11 w-11 animate-[spin_1.2s_linear_infinite] sm:h-12 sm:w-12"
@@ -212,19 +196,19 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ imageUrl, videoUrl, 
             ))}
           </svg>
 
-          <p className="mt-1 text-center text-[22px] font-semibold italic leading-tight tracking-tight text-[#412a56] sm:text-2xl">
+          <p className="mt-1 text-center text-[22px] font-semibold italic leading-tight tracking-tight text-white sm:text-2xl">
             Cargando...
           </p>
 
           <div
-            className="mt-2 h-3.5 w-full overflow-hidden rounded-full border border-[#dfd5e6] bg-white sm:h-4"
+            className="mt-2 h-3.5 w-full overflow-hidden rounded-full border border-white/45 bg-white/25 sm:h-4"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(ratio * 100)}
           >
             <div
-              className="h-full rounded-full bg-[#412a56] will-change-[width]"
+              className="h-full rounded-full bg-white will-change-[width]"
               style={{
                 width: widthPct,
                 minWidth: ratio > 0 ? '14px' : '0px',
