@@ -195,6 +195,62 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
     [canViewAllPatients, selectedPatientId, patients]
   );
 
+  // Punto 7: el canje del escaner del colaborador no puede escribir en treatmentLogs
+  // (las reglas solo dejan crear registros a nombre propio o al personal), asi que la linea
+  // "Sumaste N puntos en <aliado>" se arma desde las transacciones de las Gift Cards del paciente.
+  type TimelineEntry = TreatmentProgressEntry & { recordedAt?: string };
+  const [pointsFromCards, setPointsFromCards] = useState<TimelineEntry[]>([]);
+  useEffect(() => {
+    const targetId = canViewAllPatients ? selectedPatientId : user.id;
+    if (!targetId) {
+      setPointsFromCards([]);
+      return;
+    }
+    let alive = true;
+    apiRequest<{ data: Array<{ ownerUserId?: string; transactions?: Array<{ id?: string; pointsDelta?: number; note?: string; at?: string }> }> }>(
+      '/api/gift-cards'
+    )
+      .then((res) => {
+        if (!alive) return;
+        const cards = (res.data || []).filter((c) => (c.ownerUserId || '') === targetId);
+        const rows: TimelineEntry[] = [];
+        cards.forEach((card) => {
+          (card.transactions || []).forEach((tx) => {
+            const txId = String(tx.id || '');
+            if (!txId.startsWith('canje_')) return;
+            const pts = Math.round(Number(tx.pointsDelta || 0));
+            if (pts <= 0) return;
+            const when = tx.at ? new Date(tx.at) : new Date();
+            const partner = String(tx.note || '').replace(/^Canje en\s+/i, '').trim();
+            rows.push({
+              id: `canje_${txId}`,
+              patientUserId: targetId,
+              patientName: '',
+              conditionName: 'Puntos VESO',
+              score: 1,
+              kind: 'puntos',
+              title: `Sumaste ${pts} puntos en ${partner || 'el aliado'}`,
+              notes: '',
+              photoMediaId: null,
+              photoUrl: null,
+              recordedAt: when.toISOString(),
+              recordedDate: when.toLocaleDateString('es-EC'),
+              recordedTime: when.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+              recordedByUserId: '',
+              recordedByName: '',
+            } as TimelineEntry);
+          });
+        });
+        setPointsFromCards(rows);
+      })
+      .catch(() => {
+        if (alive) setPointsFromCards([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [canViewAllPatients, selectedPatientId, user.id, logs]);
+
   const visibleLogs = useMemo(() => {
     // Logros y feedback tienen su propia seccion: no son avances de tratamiento.
     const base = logs.filter(
@@ -212,6 +268,13 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
     if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
     return base;
   }, [isPatient, logs, selectedPatientId]);
+
+  const timelineLogs = useMemo(() => {
+    const merged: TimelineEntry[] = [...visibleLogs, ...pointsFromCards];
+    return merged.sort((a, b) =>
+      String((b as TimelineEntry).recordedAt || '').localeCompare(String((a as TimelineEntry).recordedAt || ''))
+    );
+  }, [visibleLogs, pointsFromCards]);
 
   const avgScore = useMemo(() => {
     // Puntos, logros y feedback no son avances de tratamiento: no entran en el promedio.
@@ -966,7 +1029,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
             </button>
           )}
         </div>
-        {visibleLogs.length === 0 ? (
+        {timelineLogs.length === 0 ? (
           <p className="mt-3 rounded-2xl bg-[#f6f3f8] p-5 text-center text-sm text-[#1d1822]/65">
             {selectedPatient
               ? 'Este paciente aún no ha registrado avances ni fotografías.'
@@ -974,7 +1037,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           </p>
         ) : (
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleLogs.map((entry) =>
+            {timelineLogs.map((entry) =>
               entry.kind === 'puntos' ? (
                 <div key={entry.id} className="flex items-center gap-2.5 rounded-2xl border border-[#e5dce9] bg-white px-4 py-3">
                   <Award className="h-4 w-4 shrink-0 text-[#e290a5]" />
