@@ -138,6 +138,12 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [consentChecked, setConsentChecked] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const canManageAdmins = currentUser.role === 'superadmin' || currentUser.role === 'admin';
+  // La Gerente tambien puede eliminar usuarios (pacientes, empleados y colaboradores), igual
+  // que el Admin. No puede tocar cuentas de Admin ni de SuperAdmin.
+  const canDeleteUsers =
+    canManageAdmins || currentUser.role === 'gerente';
+  const canDeleteTarget = (target: PublicUser) =>
+    canDeleteUsers && !isSuperAdminAccount(target) && target.id !== currentUser.id && target.role !== 'superadmin';
   const canApproveResets = ['superadmin', 'admin', 'gerente'].includes(currentUser.role);
   const isSuperAdmin = currentUser.role === 'superadmin';
 
@@ -973,7 +979,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           <Edit3 className="h-3.5 w-3.5" />
                           Editar
                         </button>
-                        {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                        {canDeleteUsers && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
                           <button
                             type="button"
                             onClick={() => handleDeactivate(u)}
@@ -987,7 +993,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                           </button>
                         )}
-                        {canManageAdmins && !isSuperAdminAccount(u) && u.id !== currentUser.id && (
+                        {canDeleteTarget(u) && (
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(u)}
@@ -998,7 +1004,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                           </button>
                         )}
                       </>
-                    ) : canManageAdmins ? (
+                    ) : canDeleteUsers ? (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1124,7 +1130,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             <Edit3 className="h-3.5 w-3.5" />
                             Editar
                           </button>
-                          {canManageAdmins && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
+                          {canDeleteUsers && (u.id !== currentUser.id || isSuperAdminAccount(u)) && (
                             <button
                               type="button"
                               onClick={() => handleDeactivate(u)}
@@ -1138,7 +1144,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                               {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                             </button>
                           )}
-                          {canManageAdmins && !isSuperAdminAccount(u) && u.id !== currentUser.id && (
+                          {canDeleteTarget(u) && (
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(u)}
