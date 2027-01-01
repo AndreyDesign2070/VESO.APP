@@ -2351,6 +2351,16 @@ export async function handleVesoApiRequest<T>(
     return { request: reqDoc } as T;
   }
 
+  // Borrar una solicitud (solo Admin): sirve para limpiar solicitudes de prueba o duplicadas.
+  if (pathname.startsWith('/api/gift-card-requests/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me || !isAdminRole(me.role)) throw new Error('Solo Admin puede eliminar solicitudes.');
+    const reqId = pathname.split('/')[3];
+    if (!reqId) throw new Error('Solicitud no válida.');
+    await deleteDoc(doc(firestoreDb, 'giftCardRequests', reqId));
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/gift-card-requests/') && pathname.endsWith('/resolve') && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me || !isOperationalRole(me.role)) throw new Error('Permiso denegado.');
