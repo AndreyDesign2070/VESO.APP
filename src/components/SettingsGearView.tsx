@@ -22,7 +22,6 @@ import {
   Link2,
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget, uploadMediaFile } from '../lib/api';
-import { specialtyIcon } from '../lib/vesoSpecialtyIcons';
 import { saveCachedMediaConfig } from '../lib/pwa';
 import { MAX_SPECIALTY_DOCTORS, doctorNamesLabel, specialtyDoctors, withPrimaryDoctor } from '../lib/specialtyDoctors';
 import { connectDrive, errorMessage, saveDriveSettings } from '../lib/vesoDriveSettings';
@@ -54,9 +53,9 @@ const DEFAULT_HOURS = [
 ];
 
 const DEFAULT_VIP_TIERS = [
-  { id: 'tier_aura', name: 'AURA', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
-  { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
-  { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
+  { id: 'tier_essential', name: 'ESSENTIAL', monthlyPrice: 50, description: '10 % DESCUENTO', walletCreditUsd: 0, points: 0 },
+  { id: 'tier_gold', name: 'GOLD', monthlyPrice: 100, description: '15 % DESCUENTO', walletCreditUsd: 0, points: 0 },
+  { id: 'tier_black', name: 'BLACK', monthlyPrice: 150, description: '25 % DESCUENTO', walletCreditUsd: 0, points: 0 },
 ];
 
 const normalizeVipTiers = (tiers?: SiteConfig['vipTiers']) => {
@@ -1000,10 +999,10 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             </div>
           </div>
 
-          {/* 3 planes VIP editables: AURA, DERMALUX, ELIXIR */}
+          {/* 3 planes VIP editables: ESSENTIAL, GOLD, BLACK */}
           <div className="space-y-3 border-t border-[#ffb5c0]/50 pt-4">
             <div>
-              <h3 className="text-sm font-bold text-[#412a56]">Planes VIP (AURA · DERMALUX · ELIXIR)</h3>
+              <h3 className="text-sm font-bold text-[#412a56]">Planes VIP (ESSENTIAL · GOLD · BLACK)</h3>
               <p className="text-xs text-[#1d1822]/70">
                 Configura el nombre, valor mensual (USD) y descripción de cada nivel de membresía VIP. El saldo y los
                 puntos que definas aquí se acumulan en la VESO Wallet del paciente cada vez que se confirma el pago del
@@ -1564,10 +1563,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 <div key={s.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
                   <div>
                     <p className="font-bold text-[#412a56]">{s.name}</p>
-                    <p className="flex items-center gap-1 text-xs text-[#1d1822]/70 tabular-nums">
-                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[#e290a5]">
-                        {specialtyIcon(specName, 'h-3.5 w-3.5')}
-                      </span>
+                    <p className="text-xs text-[#1d1822]/70 tabular-nums">
                       {specName} · ${s.price.toFixed(2)} · +{s.pointsAwarded} pts · {s.durationMinutes} min / aprox
                     </p>
                   </div>
@@ -2054,7 +2050,6 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-[#412a56]">Imagen única de Gift Card VESO</h4>
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#1d1822]/50">1150 x 435 px · 2.6:1</p>
                 <p className="text-xs text-[#1d1822]/70">
                   Se aplica a todas las Gift Cards de la app y se guarda automáticamente en <strong>TARJETAS / GIFT CARD</strong>.
                 </p>
@@ -2096,75 +2091,6 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 className="h-32 w-56 rounded-2xl border border-[#e5dce9] object-cover"
               />
             )}
-          </div>
-
-          {/* Punto 42: disenos de las tarjetas y de los planes. Cada uno se sube aqui y se
-              usa como fondo del componente que corresponde; si esta vacio se ve el diseno actual. */}
-          <div className="space-y-3 border-t border-[#e5dce9] pt-4">
-            <div>
-              <h4 className="text-sm font-bold text-[#412a56]">Disenos de tarjetas y planes</h4>
-              <p className="text-xs text-[#1d1822]/70">
-                VESO Wallet, tarjeta de presentacion de especialidad y los planes Essential, Gold y Black. Si un diseno
-                esta vacio, se sigue viendo el que trae la app.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {([
-                { key: 'walletCardImageUrl', label: 'VESO Wallet', file: 'VESO_Wallet', size: '1150 x 435 px · 2.6:1' },
-                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad', size: '960 x 640 px · 3:2' },
-                { key: 'planEssentialImageUrl', label: 'Plan Essential', file: 'Plan_Essential', size: '620 x 195 px · 3.2:1' },
-                { key: 'planGoldImageUrl', label: 'Plan Gold', file: 'Plan_Gold', size: '620 x 195 px · 3.2:1' },
-                { key: 'planBlackImageUrl', label: 'Plan Black', file: 'Plan_Black', size: '620 x 195 px · 3.2:1' },
-              ] as Array<{ key: 'walletCardImageUrl' | 'specialtyCardImageUrl' | 'planEssentialImageUrl' | 'planGoldImageUrl' | 'planBlackImageUrl'; label: string; file: string; size: string }>).map((slot) => {
-                const current = String(draft[slot.key] || '');
-                return (
-                  <div key={slot.key} className="rounded-2xl border border-[#e5dce9] bg-[#f6f3f8] p-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#1d1822]/50">{slot.size}</p>
-                    <p className="text-xs font-bold text-[#412a56]">{slot.label}</p>
-                    {current ? (
-                      <img
-                        src={current}
-                        alt={slot.label}
-                        className="mt-2 h-24 w-full rounded-xl border border-[#e5dce9] object-cover"
-                      />
-                    ) : (
-                      <div className="mt-2 flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-[#cbbfd4] text-[11px] text-[#1d1822]/50">
-                        Sin diseno
-                      </div>
-                    )}
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-xl bg-[#412a56] px-2.5 text-[11px] font-semibold text-white">
-                        <Upload className="h-3 w-3 text-[#e290a5]" />
-                        {current ? 'Cambiar' : 'Subir'}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) =>
-                            handleImageUpload(
-                              e.target.files?.[0],
-                              'giftcard',
-                              (url) => saveConfig({ [slot.key]: url } as Partial<typeof draft>),
-                              slot.file,
-                              'giftcard'
-                            )
-                          }
-                        />
-                      </label>
-                      {current && (
-                        <button
-                          type="button"
-                          onClick={() => saveConfig({ [slot.key]: '' } as Partial<typeof draft>)}
-                          className="min-h-[34px] rounded-xl border border-[#e5dce9] px-2.5 text-[11px] font-semibold text-[#412a56] cursor-pointer"
-                        >
-                          Quitar
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
           {/* Biblioteca MULTIMEDIA (FOTOS, VIDEOS, DOCUMENTOS, ENLACES) */}
