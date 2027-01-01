@@ -65,7 +65,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({ user }) => {
     <div className="space-y-5">
       <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
         <h2 className="flex items-center gap-2 text-lg font-bold text-[#412a56]">
-          <MessageSquare className="h-5 w-5 text-[#f29499]" />
+          <MessageSquare className="h-5 w-5 text-[#e290a5]" />
           Buzón de sugerencias
         </h2>
         <p className="mt-1 text-xs text-[#1d1822]/70">
