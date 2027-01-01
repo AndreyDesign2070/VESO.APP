@@ -683,7 +683,7 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                       <div>
                         <p className="text-[11px] font-bold uppercase tracking-wider text-[#ffb5c0]">
                           {lookup.giftCard.cardType === 'regalo_temporal'
-                            ? 'GIFT CARD TEMPORAL (3 DÍAS)'
+                            ? 'GIFT CARD TEMPORAL (1 MES)'
                             : lookup.giftCard.isVip
                               ? 'CLIENTE VIP VESO'
                               : 'GIFT CARD VESO'}
