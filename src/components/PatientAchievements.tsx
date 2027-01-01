@@ -10,6 +10,7 @@ export interface PatientAchievement {
   title: string;
   note: string;
   date: string;
+  at?: string;
   createdByName?: string;
 }
 
@@ -47,7 +48,7 @@ export const PatientAchievements: React.FC<PatientAchievementsProps> = ({
       ]);
       const mine = (res.items || [])
         .filter((a) => a.patientUserId === patientUserId)
-        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        .sort((a, b) => String(b.at || b.date || '').localeCompare(String(a.at || a.date || '')));
       setItems(mine);
       setVisits(Number(auto?.visits || 0));
       setMilestones(Array.isArray(auto?.milestones) ? auto.milestones : []);
