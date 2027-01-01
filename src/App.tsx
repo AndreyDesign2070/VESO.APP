@@ -1631,57 +1631,74 @@ export default function App() {
         aria-label="Navegación inferior"
         className="fixed inset-x-0 bottom-0 z-40 grid w-full max-w-full grid-cols-5 items-center overflow-hidden border-t border-[#e5dce9] bg-white/95 px-1 pt-1.5 backdrop-blur-md pb-safe lg:left-64 lg:w-auto veso-glass-nav"
       >
+        {/* Punto 13 del Word: el cuadro morado sigue a la ventana donde se hace clic. */}
         <button
           type="button"
           onClick={() => navigate('veso')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'veso' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'veso' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'veso'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Home className="h-5 w-5 shrink-0" />
+          <Home className={`h-5 w-5 shrink-0 ${activeTab === 'veso' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">VESO</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('puntos')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'puntos' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'puntos' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'puntos'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Award className="h-5 w-5 shrink-0" />
+          <Award className={`h-5 w-5 shrink-0 ${activeTab === 'puntos' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Puntos</span>
         </button>
 
-        {/* EVENTOS remarcado con un cuadro morado */}
         <button
           type="button"
           onClick={() => navigate('eventos')}
-          className="mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl bg-[#412a56] px-1 text-[9.5px] sm:text-[10px] font-bold text-white shadow-md veso-neu-cta"
+          aria-current={activeTab === 'eventos' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'eventos'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
+          }`}
         >
-          <Calendar className="h-5 w-5 shrink-0 text-[#e290a5]" />
+          <Calendar className={`h-5 w-5 shrink-0 ${activeTab === 'eventos' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Eventos</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('membresias')}
-          className={`flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'membresias' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'membresias' ? 'page' : undefined}
+          className={`mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'membresias'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <CreditCard className="h-5 w-5 shrink-0" />
+          <CreditCard className={`h-5 w-5 shrink-0 ${activeTab === 'membresias' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate">Membresías</span>
         </button>
 
         <button
           type="button"
           onClick={() => navigate('notificaciones')}
-          className={`relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 text-[9.5px] sm:text-[10px] font-semibold ${
-            activeTab === 'notificaciones' ? 'text-[#412a56]' : 'text-[#1d1822]/60'
+          aria-current={activeTab === 'notificaciones' ? 'page' : undefined}
+          className={`relative mx-auto flex min-h-[48px] w-full max-w-[70px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[9.5px] sm:text-[10px] ${
+            activeTab === 'notificaciones'
+              ? 'bg-[#412a56] font-bold text-white shadow-md veso-neu-cta'
+              : 'font-semibold text-[#1d1822]/60'
           }`}
         >
-          <Bell className="h-5 w-5 shrink-0" />
+          <Bell className={`h-5 w-5 shrink-0 ${activeTab === 'notificaciones' ? 'text-[#e290a5]' : ''}`} />
           <span className="max-w-full truncate px-0.5">Avisos</span>
           {unreadCount > 0 && (
             <span className="absolute right-2 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e290a5] px-1 text-[9px] font-bold text-[#412a56] tabular-nums">
