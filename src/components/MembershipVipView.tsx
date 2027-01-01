@@ -1043,7 +1043,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       <div className="flex flex-wrap gap-2 rounded-2xl border border-[#e5dce9] bg-white p-1.5">
         {([
           { id: 'wallet' as const, label: 'VESO Wallet', hint: 'Saldo, puntos y Gift Cards' },
-          { id: 'planes' as const, label: 'Planes VIP', hint: 'AURA · DERMALUX · ELIXIR' },
+          { id: 'planes' as const, label: 'Planes VIP', hint: 'ESSENTIAL · GOLD · BLACK' },
         ]).map((t) => (
           <button
             key={t.id}
