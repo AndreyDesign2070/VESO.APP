@@ -1155,43 +1155,39 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Punto 41 del Word: la doctora en el bloque de bienvenida */}
+                  {/* Punto 41 del Word: la doctora recortada, sin recuadro, sobre el fondo de la pagina */}
                   {config.doctorPhotoUrl ? (
-                    <section className="mt-3">
-                      <div className="overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white shadow-sm sm:flex sm:items-stretch">
-                        <div className="h-44 w-full shrink-0 sm:h-auto sm:w-56">
-                          <img
-                            src={config.doctorPhotoUrl}
-                            alt="Dra. Verónica Solís Bowen"
-                            className="h-full w-full object-cover object-top"
-                          />
-                        </div>
-                        <div className="flex flex-1 flex-col justify-center p-4 sm:p-5">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">
-                            Conoce a tu doctora
-                          </p>
-                          <p className="mt-1 text-lg font-bold leading-tight text-[#412a56]">
-                            Dra. Verónica Solís Bowen
-                          </p>
-                          <p className="text-xs font-semibold text-[#d97b90]">
-                            Dermatología · VESO Dermatología Integral
-                          </p>
-                          <p className="mt-2 text-xs leading-relaxed text-[#1d1822]/70">
-                            Atención médica centrada en el bienestar integral de la piel, el cabello y las uñas.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const derm = specialties.find((sp) => /dermatolog/i.test(sp.name));
-                              if (derm) setModalSpecialty(derm);
-                            }}
-                            className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#412a56] px-4 text-xs font-bold text-white hover:bg-[#352147] cursor-pointer sm:w-auto sm:self-start"
-                          >
-                            <Award className="h-4 w-4 text-[#ffb5c0]" />
-                            Ver su tarjeta digital
-                          </button>
-                        </div>
+                    <section className="mt-2 flex flex-col-reverse items-center gap-3 sm:flex-row sm:items-end sm:gap-6">
+                      <div className="w-full pb-3 sm:flex-1 sm:pb-6">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">
+                          Conoce a tu doctora
+                        </p>
+                        <p className="mt-1 text-lg font-bold leading-tight text-[#412a56] sm:text-2xl">
+                          Dra. Verónica Solís Bowen
+                        </p>
+                        <p className="text-xs font-semibold text-[#d97b90] sm:text-sm">
+                          Dermatología · VESO Dermatología Integral
+                        </p>
+                        <p className="mt-2 max-w-md text-xs leading-relaxed text-[#1d1822]/70 sm:text-sm">
+                          Atención médica centrada en el bienestar integral de la piel, el cabello y las uñas.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const derm = specialties.find((sp) => /dermatolog/i.test(sp.name));
+                            if (derm) setModalSpecialty(derm);
+                          }}
+                          className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#412a56] px-4 text-xs font-bold text-white hover:bg-[#352147] cursor-pointer sm:w-auto sm:self-start"
+                        >
+                          <Award className="h-4 w-4 text-[#ffb5c0]" />
+                          Ver su tarjeta digital
+                        </button>
                       </div>
+                      <img
+                        src={config.doctorPhotoUrl}
+                        alt="Dra. Verónica Solís Bowen"
+                        className="pointer-events-none h-56 w-auto max-w-[70%] shrink-0 object-contain object-bottom drop-shadow-sm sm:h-80 sm:max-w-[42%]"
+                      />
                     </section>
                   ) : null}
 
