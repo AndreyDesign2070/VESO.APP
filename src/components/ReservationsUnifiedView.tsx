@@ -43,7 +43,7 @@ interface ReservationsUnifiedViewProps {
   slotTick?: number;
 }
 
-type StaffTab = 'reservaciones' | 'servicios' | 'agendar';
+type StaffTab = 'reservaciones' | 'servicios' | 'agendar' | 'bloqueos';
 
 const DEFAULT_HOURS = [
   '08:00',
@@ -138,12 +138,15 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
 }) => {
   const isAdminOrSuper = user.role === 'superadmin' || user.role === 'admin';
   const isOperational = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role);
+  const isManager = ['superadmin', 'admin', 'gerente'].includes(user.role);
 
   const [staffTab, setStaffTab] = useState<StaffTab>('reservaciones');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // ---------- ESTADO COMÚN DE HORARIOS OCUPADOS ----------
   const [occupiedByDate, setOccupiedByDate] = useState<Record<string, Set<string>>>({});
+  // Horas bloqueadas por Admin/Gerente: hora -> motivo
+  const [blockedByDate, setBlockedByDate] = useState<Record<string, Record<string, string>>>({});
 
   const loadOccupiedForDate = useCallback(async (date: string) => {
     if (!date) return;
@@ -153,10 +156,15 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         { useETag: false }
       );
       const set = new Set<string>();
+      const blockedMap: Record<string, string> = {};
       (res.slots || []).forEach((s) => {
-        if (s.active) set.add(normalizeHour(s.time));
+        if (!s.active) return;
+        const hour = normalizeHour(s.time);
+        set.add(hour);
+        if (s.blocked) blockedMap[hour] = String(s.note || '');
       });
       setOccupiedByDate((prev) => ({ ...prev, [date]: set }));
+      setBlockedByDate((prev) => ({ ...prev, [date]: blockedMap }));
     } catch {
       // Fallback: conservar lo cargado
     }
@@ -231,13 +239,70 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   const [agNote, setAgNote] = useState('');
   const [agBusy, setAgBusy] = useState(false);
 
+  // ---------- ESTADO STAFF TAB 4: BLOQUEO DE HORAS ----------
+  const [blDate, setBlDate] = useState<string>(todayIsoDate());
+  const [blTimes, setBlTimes] = useState<string[]>([]);
+  const [blNote, setBlNote] = useState<string>('');
+  const [blBusy, setBlBusy] = useState(false);
+
+  const blBlocked = blockedByDate[blDate] || {};
+  const blOccupied = occupiedByDate[blDate] || new Set<string>();
+
+  const handleBlockHours = async (action: 'block' | 'unblock', times: string[]) => {
+    if (!isManager) return;
+    if (!blDate || times.length === 0) {
+      setFeedback({ ok: false, text: 'Elige la fecha y al menos una hora.' });
+      return;
+    }
+    setBlBusy(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        done: string[];
+        skipped: Array<{ time: string; reason: string }>;
+      }>('/api/bookings/blocked', {
+        method: 'POST',
+        retries: 0,
+        body: JSON.stringify({ date: blDate, times, action, note: blNote.trim() }),
+      });
+      const doneCount = (res.done || []).length;
+      const skipped = res.skipped || [];
+      setFeedback({
+        ok: skipped.length === 0,
+        text:
+          action === 'block'
+            ? `${doneCount} hora(s) bloqueada(s) el ${blDate}.${
+                skipped.length
+                  ? ` No se pudo: ${skipped.map((s) => `${s.time} (${s.reason})`).join(', ')}.`
+                  : ''
+              }`
+            : `${doneCount} bloqueo(s) quitado(s) el ${blDate}.${
+                skipped.length ? ` Sin cambios: ${skipped.map((s) => s.time).join(', ')}.` : ''
+              }`,
+      });
+      setBlTimes([]);
+      await loadOccupiedForDate(blDate);
+      clearETagCache();
+      onRefreshData();
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'No se pudo guardar el bloqueo.',
+      });
+    } finally {
+      setBlBusy(false);
+    }
+  };
+
   const activeDateForLoad = !isOperational
     ? patDate
     : staffTab === 'servicios'
       ? wkDate
       : staffTab === 'agendar'
         ? agDate
-        : '';
+        : staffTab === 'bloqueos'
+          ? blDate
+          : '';
 
   useEffect(() => {
     if (activeDateForLoad) {
@@ -287,6 +352,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   );
   const patHours = useMemo(() => buildHourOptions(patSelectedServices), [patSelectedServices]);
   const patOccupied = occupiedByDate[patDate] || new Set<string>();
+  const patBlocked = blockedByDate[patDate] || {};
   const patTotalUsd = useMemo(
     () =>
       Number(
@@ -565,6 +631,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     [wkSelectedServices]
   );
   const wkOccupied = occupiedByDate[wkDate] || new Set<string>();
+  const wkBlocked = blockedByDate[wkDate] || {};
   const wkHourBusy = wkOccupied.has(normalizeHour(wkHour));
   const wkGcUnlocked = wkSelectedServices.length >= 1;
   const wkDeductUsdNum =
@@ -722,6 +789,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   );
   const agHours = useMemo(() => buildHourOptions(agSelectedServices), [agSelectedServices]);
   const agOccupied = occupiedByDate[agDate] || new Set<string>();
+  const agBlocked = blockedByDate[agDate] || {};
   const agTotalUsd = useMemo(
     () => Number(agSelectedServices.reduce((s, x) => s + Number(x.price || 0), 0).toFixed(2)),
     [agSelectedServices]
@@ -1002,11 +1070,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               <Clock className="h-4 w-4 text-[#e290a5]" />
               Horas para {patDate}
               <span className="ml-auto text-[11px] font-medium text-[#1d1822]/55">
-                Transparente = ocupada
+                Transparente = no disponible
               </span>
             </p>
             <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {patHours.map((h) => {
+                const blocked = Boolean(patBlocked[normalizeHour(h)]);
                 const busy = patOccupied.has(normalizeHour(h));
                 const active = patHour === h;
                 return (
@@ -1015,17 +1084,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     type="button"
                     disabled={busy}
                     onClick={() => setPatHour(h)}
+                    title={blocked && patBlocked[normalizeHour(h)] ? patBlocked[normalizeHour(h)] : undefined}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                      busy
-                        ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
-                        : active
-                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
-                          : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      blocked
+                        ? 'border-dashed border-[#e290a5]/30 bg-[#fff0f3]/30 text-[#412a56]/30 opacity-25 cursor-not-allowed'
+                        : busy
+                          ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                          : active
+                            ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                            : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
                     }`}
                   >
                     <span>{h}</span>
                     <span className="text-[10px] font-medium">
-                      {busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
+                      {blocked ? 'No disponible' : busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
                     </span>
                   </button>
                 );
@@ -1334,13 +1406,18 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         </p>
       </div>
 
-      {/* 3 pestañas adaptadas al ancho completo del móvil */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#e5dce9] bg-[#fff0f3] p-1.5">
+      {/* Pestañas adaptadas al ancho completo del móvil */}
+      <div
+        className={`grid gap-1.5 rounded-2xl border border-[#e5dce9] bg-[#fff0f3] p-1.5 ${
+          isManager ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+      >
         {(
           [
             { id: 'reservaciones', label: 'Reservaciones' },
             { id: 'servicios', label: 'Servicios' },
             { id: 'agendar', label: 'Agendar' },
+            ...(isManager ? [{ id: 'bloqueos', label: 'Bloqueos' }] : []),
           ] as Array<{ id: StaffTab; label: string }>
         ).map((t) => (
           <button
@@ -1549,7 +1626,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 >
                   {DEFAULT_HOURS.map((h) => (
                     <option key={h} value={h}>
-                      {h} {wkOccupied.has(h) ? '(Ocupada)' : '(Disponible)'}
+                      {h}{' '}
+                      {wkBlocked[h]
+                        ? '(No disponible)'
+                        : wkOccupied.has(h)
+                          ? '(Ocupada)'
+                          : '(Disponible)'}
                     </option>
                   ))}
                 </select>
@@ -1993,6 +2075,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
             />
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
               {agHours.map((h) => {
+                const blocked = Boolean(agBlocked[normalizeHour(h)]);
                 const busy = agOccupied.has(normalizeHour(h));
                 const active = agHour === h;
                 return (
@@ -2002,16 +2085,18 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     disabled={busy}
                     onClick={() => setAgHour(h)}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                      busy
-                        ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
-                        : active
-                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
-                          : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      blocked
+                        ? 'border-dashed border-[#e290a5]/30 bg-[#fff0f3]/30 text-[#412a56]/30 opacity-25 cursor-not-allowed'
+                        : busy
+                          ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                          : active
+                            ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                            : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
                     }`}
                   >
                     <span>{h}</span>
                     <span className="text-[10px] font-medium">
-                      {busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
+                      {blocked ? 'No disponible' : busy ? 'Ocupada' : active ? 'Elegida' : 'Libre'}
                     </span>
                   </button>
                 );
@@ -2334,6 +2419,154 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* ---------------- PESTAÑA 4: BLOQUEOS DE HORAS (ADMIN / GERENTE) ---------------- */}
+      {staffTab === 'bloqueos' && isManager && (
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-[#e5dce9] bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-start gap-2">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#e290a5]" />
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#412a56]">Bloquear horas de servicio</h3>
+                <p className="mt-1 text-xs text-[#1d1822]/75">
+                  Para reuniones o viajes: la hora se sigue viendo en la agenda del paciente, más
+                  transparente, y no se puede seleccionar.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Fecha</label>
+              <input
+                type="date"
+                min={todayIsoDate()}
+                value={blDate}
+                onChange={(e) => {
+                  setBlDate(e.target.value);
+                  setBlTimes([]);
+                }}
+                className="mt-1 min-h-[42px] w-full max-w-xs rounded-xl border border-[#e5dce9] px-3 text-sm font-semibold text-[#412a56]"
+              />
+            </div>
+
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#412a56]">
+                <Clock className="h-4 w-4 text-[#e290a5]" />
+                Elige una o varias horas
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+                {DEFAULT_HOURS.map((h) => {
+                  const yaBloqueada = blBlocked[h] !== undefined;
+                  const reservada = blOccupied.has(h) && !yaBloqueada;
+                  const sel = blTimes.includes(h);
+                  return (
+                    <button
+                      key={h}
+                      type="button"
+                      disabled={reservada || blBusy}
+                      onClick={() =>
+                        setBlTimes((prev) =>
+                          prev.includes(h) ? prev.filter((x) => x !== h) : [...prev, h]
+                        )
+                      }
+                      className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                        yaBloqueada
+                          ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
+                          : reservada
+                            ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                            : sel
+                              ? 'border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer'
+                              : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
+                      }`}
+                    >
+                      <span>{h}</span>
+                      <span className="text-[10px] font-medium">
+                        {yaBloqueada ? 'Bloqueada' : reservada ? 'Reservada' : sel ? 'Elegida' : 'Libre'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Motivo (opcional)</label>
+              <input
+                type="text"
+                value={blNote}
+                maxLength={160}
+                onChange={(e) => setBlNote(e.target.value)}
+                placeholder="Reunión, viaje, capacitación..."
+                className="mt-1 min-h-[42px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm text-[#412a56]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={blBusy || blTimes.length === 0}
+                onClick={() => handleBlockHours('block', blTimes)}
+                className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-sm font-bold ${
+                  blBusy || blTimes.length === 0
+                    ? 'cursor-not-allowed bg-[#412a56]/40 text-white'
+                    : 'cursor-pointer bg-[#412a56] text-white'
+                }`}
+              >
+                <Lock className="h-4 w-4" />
+                {blBusy
+                  ? 'Guardando...'
+                  : blTimes.length > 0
+                    ? `Bloquear ${blTimes.length} hora(s)`
+                    : 'Bloquear horas'}
+              </button>
+              {blTimes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBlTimes([])}
+                  className="min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-xs font-semibold text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
+                >
+                  Limpiar selección
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-4 sm:p-5 space-y-2">
+            <h4 className="text-sm font-bold text-[#412a56]">Bloqueadas el {blDate}</h4>
+            {Object.keys(blBlocked).length === 0 ? (
+              <p className="text-xs text-[#1d1822]/70">No hay horas bloqueadas este día.</p>
+            ) : (
+              <ul className="space-y-2">
+                {Object.entries(blBlocked)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([h, note]) => (
+                    <li
+                      key={h}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#e5dce9] bg-white px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold tabular-nums text-[#412a56]">{h}</p>
+                        {note ? (
+                          <p className="truncate text-[11px] text-[#1d1822]/70">{note}</p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={blBusy}
+                        onClick={() => handleBlockHours('unblock', [h])}
+                        className="min-h-[32px] shrink-0 rounded-lg border border-[#e5dce9] px-2.5 text-[11px] font-bold text-[#412a56] hover:bg-[#fff0f3] cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <p className="text-[11px] text-[#1d1822]/60">
+              El bloqueo se guarda al instante; el paciente lo ve al abrir su agenda.
+            </p>
           </div>
         </div>
       )}
