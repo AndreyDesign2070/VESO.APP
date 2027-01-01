@@ -199,7 +199,9 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         l.kind !== 'feedback' &&
         l.kind !== 'etiqueta_foto' &&
         l.kind !== 'nota_privada' &&
-        l.kind !== 'indicacion'
+        l.kind !== 'indicacion' &&
+        l.kind !== 'seguimiento_activo' &&
+        l.kind !== 'seguimiento_fin'
     );
     if (isPatient) return base;
     if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
