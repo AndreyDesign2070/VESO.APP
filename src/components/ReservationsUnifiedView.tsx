@@ -443,7 +443,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   // la confirma. El paciente no tiene tiempo real, así que refrescamos al volver a la pestaña
   // y cada minuto mientras mira sus reservaciones.
   useEffect(() => {
-    if (!isPatient) return;
+    if (user.role !== 'paciente') return;
     const tick = () => {
       clearETagCache('/api/bookings');
       onRefreshData();
@@ -454,7 +454,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       window.clearInterval(id);
       window.removeEventListener('focus', tick);
     };
-  }, [isPatient, onRefreshData]);
+  }, [user.role, onRefreshData]);
 
   // ---------- HANDLER: CONFIRMAR RESERVACIÓN (PACIENTE) ----------
   const handlePatientConfirm = async () => {
