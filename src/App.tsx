@@ -621,9 +621,12 @@ export default function App() {
       !rawSplash || rawSplash === '/splash-veso.jpg'
         ? '/assets/aistudio/IMAGEN_1_1f1d66ea.jpg'
         : rawSplash;
+    // El video de la pantalla de inicio viaja con la app (public/assets/splash-veso.mp4).
+    const rawSplashVideo = '/assets/splash-veso.mp4';
     return (
       <SplashScreen
         imageUrl={resolvedSplashUrl}
+        videoUrl={rawSplashVideo || undefined}
         tagline={bootstrap?.config.heroTitle || 'Tu piel en las mejores manos'}
         onFinish={handleSplashFinish}
       />
