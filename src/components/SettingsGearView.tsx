@@ -712,7 +712,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     setNewComboUntil('');
     setNewComboIndef(false);
     refreshCatalog();
-    setFeedback('Combo promocional creado.');
+    setFeedback('Paquete promocional creado.');
   };
 
   const handleSaveComboEdit = async (e: React.FormEvent) => {
@@ -729,9 +729,9 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       });
       setEditingCombo(null);
       refreshCatalog();
-      setFeedback('Combo actualizado correctamente.');
+      setFeedback('Paquete actualizado correctamente.');
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'No se pudo guardar el combo.');
+      setFeedback(err instanceof Error ? err.message : 'No se pudo guardar el paquete.');
     } finally {
       setSaving(false);
     }
@@ -824,7 +824,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     { id: 'pagos', label: 'Pagos' },
     { id: 'especialidades', label: 'Especialidades' },
     { id: 'servicios', label: 'Servicios' },
-    { id: 'combos', label: 'Combos' },
+    { id: 'combos', label: 'Paquetes' },
     { id: 'colaboradores', label: 'Colaboradores' },
     { id: 'drive', label: 'Google Drive' },
   ] as const;
@@ -838,7 +838,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#412a56]">Configuración</h2>
           <p className="text-xs text-[#1d1822]/70">
-            Edita textos, banner principal, icono, pantalla inicial, contactos, pagos, especialidades, servicios, combos y Drive.
+            Edita textos, banner principal, icono, pantalla inicial, contactos, pagos, especialidades, servicios, paquetes y Drive.
           </p>
         </div>
       </div>
@@ -1559,15 +1559,15 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
       {section === 'combos' && (
         <div className="space-y-4 rounded-3xl border border-[#e5dce9] bg-white p-5">
           <div className="space-y-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-4">
-            <h4 className="text-xs font-bold uppercase tracking-wide text-[#412a56]">Crear nuevo combo</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wide text-[#412a56]">Crear nuevo paquete</h4>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-[11px] font-bold text-[#412a56]">Nombre del combo *</label>
-                <input value={newComboTitle} onChange={(e) => setNewComboTitle(e.target.value)} placeholder="Ej: Combo Luminosidad" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
+                <label className="text-[11px] font-bold text-[#412a56]">Nombre del paquete *</label>
+                <input value={newComboTitle} onChange={(e) => setNewComboTitle(e.target.value)} placeholder="Ej: Paquete Luminosidad" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#412a56]">Descripción</label>
-                <input value={newComboDesc} onChange={(e) => setNewComboDesc(e.target.value)} placeholder="Qué incluye el combo" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
+                <input value={newComboDesc} onChange={(e) => setNewComboDesc(e.target.value)} placeholder="Qué incluye el paquete" className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm" />
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -1598,14 +1598,14 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                 Indefinido
               </label>
               <button type="button" onClick={handleAddCombo} className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl bg-[#412a56] text-xs font-semibold text-white cursor-pointer">
-                <Plus className="h-4 w-4 text-[#ffb5c0]" /> Crear combo
+                <Plus className="h-4 w-4 text-[#ffb5c0]" /> Crear paquete
               </button>
             </div>
           </div>
 
           {combos.length === 0 ? (
             <p className="rounded-2xl bg-[#f6f3f8] p-4 text-center text-xs text-[#1d1822]/65">
-              Sin combos creados aún.
+              Sin paquetes creados aún.
             </p>
           ) : (
             <div className="divide-y divide-[#e5dce9]">
@@ -1628,7 +1628,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                       onClick={() => setEditingCombo({ ...c, validFrom: c.validFrom || '', isIndefinite: Boolean(c.isIndefinite) })}
                       className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ffb5c0] bg-[#fff0f3] text-[#412a56] hover:bg-[#ffb5c0]/40 cursor-pointer"
                       aria-label={`Editar ${c.title}`}
-                      title="Editar combo"
+                      title="Editar paquete"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
@@ -2564,16 +2564,16 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         </div>
       )}
 
-      {/* Modal edición Combo */}
+      {/* Modal edición de paquete */}
       {editingCombo && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1d1822]/60 p-4 sm:items-center" role="dialog" aria-modal="true">
           <form onSubmit={handleSaveComboEdit} className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl veso-fade-in">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-[#412a56]">Editar combo</h3>
+              <h3 className="text-lg font-bold text-[#412a56]">Editar paquete</h3>
               <button type="button" onClick={() => setEditingCombo(null)} className="text-[#412a56]" aria-label="Cerrar"><X className="h-5 w-5" /></button>
             </div>
             <div>
-              <label className="text-xs font-semibold text-[#412a56]">Nombre del combo *</label>
+              <label className="text-xs font-semibold text-[#412a56]">Nombre del paquete *</label>
               <input required value={editingCombo.title} onChange={(e) => setEditingCombo({ ...editingCombo, title: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
             </div>
             <div>
