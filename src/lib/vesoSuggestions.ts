@@ -66,6 +66,8 @@ export async function createSuggestion(input: { category: string; text: string }
   // Aviso a gerencia, empleados y admin (las reglas permiten este aviso desde el paciente).
   const notification = {
     id: `ntf_${Date.now().toString(36)}${rand()}`,
+    // Enlace con la sugerencia: al eliminarla se borra tambien este aviso.
+    suggestionId: suggestion.id,
     title: `Nueva sugerencia: ${suggestion.conditionName}`,
     body: `${suggestion.patientName || 'Un paciente'} escribió: ${suggestion.notes}`.slice(0, 1000),
     category: 'general',
