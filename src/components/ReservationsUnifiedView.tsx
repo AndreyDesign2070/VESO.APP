@@ -430,6 +430,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
     patUseGiftCard && patActiveCard ? Math.min(patCardBalance, patTotalUsd) : 0;
   const patExtraUsd = Math.max(0, Number((patTotalUsd - patGiftCardApplied).toFixed(2)));
   const patCardInsufficient = patUseGiftCard && patActiveCard !== null && patCardBalance < patTotalUsd;
+  // Punto 27: si el saldo (o los puntos) no alcanza, los números van en rojo y se avisa corto.
+  const patShortUsd = patCardInsufficient ? Math.max(0, Number((patTotalUsd - patCardBalance).toFixed(2))) : 0;
 
   const filteredPatientServices = useMemo(
     () => services.filter((s) => patSpecFilter === 'todas' || s.specialtyId === patSpecFilter),
@@ -693,6 +695,15 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
       ? Math.min(Math.max(0, Math.round(Number(wkApplyPts || 0))), Number(wkFoundCard.points || 0))
       : 0;
   const wkRemainingUsd = Math.max(0, Number((wkTotalUsd - wkDeductUsdNum).toFixed(2)));
+  // Punto 27: lo mismo para los puntos y el saldo cuando el personal descuenta de la tarjeta.
+  const wkUsdShort =
+    wkUseCard && wkFoundCard
+      ? Math.max(0, Number((Number(wkApplyUsd || 0) - Math.min(Number(wkFoundCard.balanceUsd || 0), wkTotalUsd)).toFixed(2)))
+      : 0;
+  const wkPtsShort =
+    wkUseCard && wkFoundCard
+      ? Math.max(0, Math.round(Number(wkApplyPts || 0)) - Number(wkFoundCard.points || 0))
+      : 0;
 
   const handleWalkinSearchGiftCard = () => {
     const q = wkGcQuery.trim().toLowerCase();
@@ -1270,7 +1281,11 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div className="rounded-xl bg-[#fff0f3] p-2.5">
                           <p className="text-[#412a56]/70">Saldo disponible</p>
-                          <p className="text-base font-bold text-[#412a56] tabular-nums">
+                          <p
+                            className={`text-base font-bold tabular-nums ${
+                              patCardInsufficient ? 'text-[#c0243f]' : 'text-[#412a56]'
+                            }`}
+                          >
                             ${patCardBalance.toFixed(2)}
                           </p>
                         </div>
@@ -1282,12 +1297,12 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         </div>
                       </div>
                       {patCardInsufficient ? (
-                        <div className="flex items-start gap-2 rounded-xl border border-[#e290a5] bg-[#fff0f3] p-3 text-xs font-semibold text-[#412a56]">
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e290a5]" />
+                        <div className="flex items-start gap-2 rounded-xl border border-[#c0243f] bg-white p-3 text-xs font-semibold text-[#c0243f]">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                           <p>
-                            Tu saldo no alcanza para cubrir toda la reservación. Necesitarás{' '}
-                            <span className="font-bold tabular-nums">${patExtraUsd.toFixed(2)} USD extra</span>{' '}
-                            (se coordinará el pago por WhatsApp y quedará pendiente hasta que nuestro equipo confirme).
+                            Tu saldo no alcanza: te faltan{' '}
+                            <span className="font-bold tabular-nums">${patShortUsd.toFixed(2)} USD</span>. Recarga tu{' '}
+                            {patCardLabel} o paga ese valor en efectivo en caja.
                           </p>
                         </div>
                       ) : patTotalUsd > 0 ? (
@@ -1311,7 +1326,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
           />
 
           <div className="space-y-1.5 rounded-2xl bg-white p-3.5 text-sm">
-            <div className="flex justify-between text-[#1d1822]/75">
+            <div className={`flex justify-between ${patCardInsufficient ? 'text-[#c0243f]' : 'text-[#1d1822]/75'}`}>
               <span>Total servicios</span>
               <span className="font-semibold tabular-nums">${patTotalUsd.toFixed(2)}</span>
             </div>
@@ -1321,10 +1336,19 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                 <span className="font-semibold tabular-nums">-${patGiftCardApplied.toFixed(2)}</span>
               </div>
             )}
-            <div className="flex justify-between border-t border-[#e5dce9] pt-2 text-base font-bold text-[#412a56]">
+            <div
+              className={`flex justify-between border-t border-[#e5dce9] pt-2 text-base font-bold ${
+                patCardInsufficient ? 'text-[#c0243f]' : 'text-[#412a56]'
+              }`}
+            >
               <span>{patUseGiftCard && patActiveCard ? 'Valor extra a pagar' : 'Total estimado'}</span>
               <span className="tabular-nums">${patExtraUsd.toFixed(2)}</span>
             </div>
+            {patCardInsufficient && (
+              <p className="text-[11px] font-bold text-[#c0243f]">
+                Ese valor extra se paga en caja (efectivo) al llegar, o recarga tu {patCardLabel}.
+              </p>
+            )}
           </div>
 
           <button
@@ -1920,10 +1944,22 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                             max={wkFoundCard.points}
                             value={wkApplyPts}
                             onChange={(e) => setWkApplyPts(e.target.value)}
-                            className="mt-1 min-h-[40px] w-full rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                            className={`mt-1 min-h-[40px] w-full rounded-xl border px-3 text-sm tabular-nums ${
+                              wkPtsShort > 0 ? 'border-[#c0243f] text-[#c0243f] font-bold' : 'border-[#e5dce9]'
+                            }`}
                           />
                         </div>
                       </div>
+                    )}
+                    {wkUseCard && (wkUsdShort > 0 || wkPtsShort > 0) && (
+                      <p className="flex items-start gap-1.5 rounded-xl border border-[#c0243f] bg-white p-2.5 text-[11px] font-semibold text-[#c0243f]">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {wkUsdShort > 0 && <>El saldo no alcanza: faltan ${wkUsdShort.toFixed(2)} USD. </>}
+                          {wkPtsShort > 0 && <>Los puntos no alcanzan: faltan {wkPtsShort} pts. </>}
+                          Se puede recargar la tarjeta o cobrar el resto en efectivo en caja.
+                        </span>
+                      </p>
                     )}
                   </>
                 ) : wkFoundUser ? (
@@ -2415,27 +2451,56 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     ${Number(linkedDetailCard.balanceUsd || 0).toFixed(2)} · {linkedDetailCard.points} pts
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min={0}
-                    max={linkedDetailCard.balanceUsd}
-                    step="0.50"
-                    value={modalDeductUsd}
-                    onChange={(e) => setModalDeductUsd(e.target.value)}
-                    placeholder="USD a descontar"
-                    className="min-h-[38px] rounded-xl border border-[#e5dce9] px-3 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={linkedDetailCard.points}
-                    value={modalDeductPts}
-                    onChange={(e) => setModalDeductPts(e.target.value)}
-                    placeholder="Pts a descontar"
-                    className="min-h-[38px] rounded-xl border border-[#e5dce9] px-3 text-xs tabular-nums"
-                  />
-                </div>
+                {(() => {
+                  const usdShort = Math.max(
+                    0,
+                    Number((Number(modalDeductUsd || 0) - Number(linkedDetailCard.balanceUsd || 0)).toFixed(2))
+                  );
+                  const ptsShort = Math.max(
+                    0,
+                    Math.round(Number(modalDeductPts || 0)) - Number(linkedDetailCard.points || 0)
+                  );
+                  const short = usdShort > 0 || ptsShort > 0;
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          min={0}
+                          max={linkedDetailCard.balanceUsd}
+                          step="0.50"
+                          value={modalDeductUsd}
+                          onChange={(e) => setModalDeductUsd(e.target.value)}
+                          placeholder="USD a descontar"
+                          className={`min-h-[38px] rounded-xl border px-3 text-xs tabular-nums ${
+                            usdShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                          }`}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={linkedDetailCard.points}
+                          value={modalDeductPts}
+                          onChange={(e) => setModalDeductPts(e.target.value)}
+                          placeholder="Pts a descontar"
+                          className={`min-h-[38px] rounded-xl border px-3 text-xs tabular-nums ${
+                            ptsShort > 0 ? 'border-[#c0243f] font-bold text-[#c0243f]' : 'border-[#e5dce9]'
+                          }`}
+                        />
+                      </div>
+                      {short && (
+                        <p className="flex items-start gap-1.5 rounded-xl border border-[#c0243f] bg-[#fff0f3] p-2 text-[11px] font-semibold text-[#c0243f]">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {usdShort > 0 && <>El saldo no alcanza: faltan ${usdShort.toFixed(2)} USD. </>}
+                            {ptsShort > 0 && <>Los puntos no alcanzan: faltan {ptsShort} pts. </>}
+                            Recarga la tarjeta o cobra el resto en efectivo en caja.
+                          </span>
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   disabled={modalBusy}
