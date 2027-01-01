@@ -45,6 +45,9 @@ interface ReservationsUnifiedViewProps {
 
 type StaffTab = 'reservaciones' | 'servicios' | 'agendar' | 'bloqueos';
 
+// Marca de hora bloqueada por Admin/Gerente dentro de bookingId (ver OccupiedSlot).
+const BLOCK_MARK = 'bloqueo:';
+
 const DEFAULT_HOURS = [
   '08:00',
   '09:00',
@@ -161,7 +164,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
         if (!s.active) return;
         const hour = normalizeHour(s.time);
         set.add(hour);
-        if (s.blocked) blockedMap[hour] = String(s.note || '');
+        const mark = String(s.bookingId || '');
+        if (mark.startsWith(BLOCK_MARK)) blockedMap[hour] = mark.slice(BLOCK_MARK.length);
       });
       setOccupiedByDate((prev) => ({ ...prev, [date]: set }));
       setBlockedByDate((prev) => ({ ...prev, [date]: blockedMap }));
