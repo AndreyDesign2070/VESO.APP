@@ -2920,6 +2920,45 @@ export async function handleVesoApiRequest<T>(
     return { ok: true, config: patch } as T;
   }
 
+  // Punto 36 del Word: buzon de sugerencias (guardadas en treatmentLogs con kind 'sugerencia').
+  if (pathname === '/api/suggestions' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    const col = collection(firestoreDb, 'treatmentLogs');
+    const staff = isOperationalRole(me.role);
+    const snap = staff
+      ? await getDocs(query(col, limit(300)))
+      : await getDocs(query(col, where('patientUserId', '==', me.id), limit(100)));
+    const items = snap.docs
+      .map((d) => d.data() as Record<string, unknown>)
+      .filter((d) => d.kind === 'sugerencia' && !d.deletedAt)
+      .map((d) => ({
+        id: String(d.id || ''),
+        category: String(d.conditionName || ''),
+        text: String(d.notes || ''),
+        authorUserId: String(d.patientUserId || ''),
+        authorName: String(d.patientName || ''),
+        createdAt: String(d.recordedAt || ''),
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { items } as T;
+  }
+
+  if (pathname.startsWith('/api/suggestions/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    if (!isOperationalRole(me.role)) throw new Error('Solo el personal puede eliminar sugerencias.');
+    const id = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'treatmentLogs', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Esa sugerencia ya no existe.');
+    const current = snap.data() as { kind?: string };
+    if (current.kind !== 'sugerencia') throw new Error('Ese registro no es una sugerencia.');
+    await updateDoc(ref, { deletedAt: nowIso() });
+    await logAudit(me, 'sugerencia_eliminada', 'treatmentLog', id, 'Elimino una sugerencia del buzon').catch(() => undefined);
+    return { ok: true } as T;
+  }
+
   // ---------- 10. BOOKINGS & NON-PII OCCUPIED SLOTS ----------
   const makeSlotId = (date: string, time: string): string => {
     const safeDate = String(date || '').replace(/[^0-9-]/g, '').slice(0, 12);
