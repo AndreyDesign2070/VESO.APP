@@ -3006,9 +3006,29 @@ export async function handleVesoApiRequest<T>(
     const ref = doc(firestoreDb, 'treatmentLogs', id);
     const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Esa sugerencia ya no existe.');
-    const current = snap.data() as { kind?: string };
+    const current = snap.data() as { kind?: string; conditionName?: string; recordedAt?: string };
     if (current.kind !== 'sugerencia') throw new Error('Ese registro no es una sugerencia.');
     await updateDoc(ref, { deletedAt: nowIso() });
+    // Al eliminar la sugerencia se elimina tambien su aviso, para que no quede en Avisos
+    // la notificacion de algo que ya no existe.
+    try {
+      const nSnap = await getDocs(query(collection(firestoreDb, 'notifications'), limit(300)));
+      const expectedTitle = `Nueva sugerencia: ${current.conditionName || ''}`;
+      for (const n of nSnap.docs) {
+        const data = n.data() as { suggestionId?: string; title?: string; createdAt?: string; deletedAt?: string | null };
+        if (data.deletedAt) continue;
+        const sameSuggestion = data.suggestionId ? data.suggestionId === id : false;
+        const legacyMatch =
+          !data.suggestionId &&
+          String(data.title || '') === expectedTitle &&
+          (!data.createdAt || data.createdAt === current.recordedAt);
+        if (sameSuggestion || legacyMatch) {
+          await updateDoc(n.ref, { deletedAt: nowIso() }).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Sin permiso para listar avisos: la sugerencia igual queda eliminada.
+    }
     await logAudit(me, 'sugerencia_eliminada', 'treatmentLog', id, 'Elimino una sugerencia del buzon').catch(() => undefined);
     return { ok: true } as T;
   }
