@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
 import { QrCanvas } from './QrCanvas';
+import { PaymentProofNotice } from './PaymentProofNotice';
 import { PasswordInput } from './PasswordInput';
 import type {
   CollaboratorPartner,
@@ -897,6 +898,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           )}
           <span>{feedback.text}</span>
         </div>
+      )}
+
+      {feedback?.ok && isPatient && (
+        <PaymentProofNotice whatsapp={config.contactWhatsapp} />
       )}
 
       {/* Planes VIP (AURA / DERMALUX / ELIXIR): el paciente los solicita desde aquí */}
