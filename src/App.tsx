@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Menu,
   X,
   Settings,
@@ -75,7 +76,7 @@ import type {
   StaffAgendaEntry,
   TreatmentProgressEntry,
 } from './lib/types';
-import { effectivePlanStatus, planBadgeLabel, type PlanRecord } from './lib/vesoPlans';
+import { effectivePlanStatus, planBadgeLabel, planSuspendedByPayment, type PlanRecord } from './lib/vesoPlans';
 
 // Secciones de datos que se pueden recargar por separado (recarga selectiva).
 type DataPart = 'giftCards' | 'bookings' | 'notifications' | 'treatment' | 'goals' | 'staffAgenda' | 'users' | 'services' | 'plans';
@@ -722,6 +723,11 @@ export default function App() {
     user.role === 'paciente'
       ? planRecords.find((p) => p.userId === user.id && effectivePlanStatus(p) === 'activo') || null
       : null;
+  // Punto 31: plan confirmado que hoy esta suspendido por falta de pago.
+  const mySuspendedPlan =
+    user.role === 'paciente'
+      ? planRecords.find((p) => p.userId === user.id && planSuspendedByPayment(p)) || null
+      : null;
   const managerServices = allServices.length > 0 ? allServices : services;
 
   return (
@@ -1147,6 +1153,12 @@ export default function App() {
                               <span className="mt-1 inline-flex items-center gap-1 rounded-lg bg-[#ffb5c0] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#412a56]">
                                 <Award className="h-3 w-3" />
                                 {planBadgeLabel(myActivePlan.planName)}
+                              </span>
+                            )}
+                            {mySuspendedPlan && (
+                              <span className="mt-1 flex w-fit items-center gap-1 rounded-lg bg-[#c0243f] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                <AlertTriangle className="h-3 w-3" />
+                                Servicios suspendidos por pago
                               </span>
                             )}
                           </div>
@@ -1776,7 +1788,11 @@ export default function App() {
       />
 
       {/* Aviso de pago del plan activo: se calcula al abrir la app, una vez por día. */}
-      <PlanPaymentReminderModal plan={myActivePlan} />
+      <PlanPaymentReminderModal
+        plan={mySuspendedPlan || myActivePlan}
+        whatsapp={config.contactWhatsapp}
+        onGoToPlan={() => navigate('membresias')}
+      />
 
       {/* Modal edición rápida de servicio y puntos desde pestaña Puntos */}
       {ptsEditing && (
