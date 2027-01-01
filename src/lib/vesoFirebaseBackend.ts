@@ -2407,6 +2407,7 @@ export async function handleVesoApiRequest<T>(
       giftCardId: body.giftCardId || null,
       paymentBank: String(body.paymentBank || ''),
       paymentReceipt: String(body.paymentReceipt || ''),
+      paymentOrderName: String(body.paymentOrderName || '').slice(0, 160),
       paymentNote: String(body.paymentNote || ''),
     };
     await setDoc(doc(firestoreDb, 'giftCardRequests', id), reqDoc);
@@ -2566,6 +2567,7 @@ export async function handleVesoApiRequest<T>(
       confirmedAt: null,
       paymentBank: String(body.paymentBank || '').slice(0, 140),
       paymentReceipt: String(body.paymentReceipt || '').slice(0, 200),
+      paymentOrderName: String(body.paymentOrderName || '').slice(0, 160),
       paymentNote: String(body.paymentNote || '').slice(0, 600),
       deletedAt: null,
     };
