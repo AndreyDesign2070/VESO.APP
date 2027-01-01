@@ -457,15 +457,45 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     }
   };
 
+  /**
+   * Punto 26: cada pago confirmado de un plan acumula su valor y sus puntos en la VESO Wallet
+   * del paciente. El monto y los puntos se configuran por plan (Configuración > Planes VIP).
+   * La clave de idempotencia evita acreditar dos veces el mismo pago.
+   */
+  const creditPlanToWallet = async (plan: PlanRecord, paymentDate: string) => {
+    const tiers = config.vipTiers || [];
+    const tier =
+      tiers.find((t) => t.id === plan.planId) ||
+      tiers.find((t) => String(t.name || '').trim().toUpperCase() === String(plan.planName || '').trim().toUpperCase());
+    const creditUsd = Math.max(0, Number(tier?.walletCreditUsd) || 0);
+    const creditPoints = Math.max(0, Math.round(Number(tier?.points) || 0));
+    if (creditUsd <= 0 && creditPoints <= 0) return;
+    const owned = giftCards.filter((c) => c.ownerUserId === plan.userId && !c.deletedAt && c.status === 'activa');
+    const wallet = owned.find((c) => c.cardType !== 'regalo_temporal') || owned[0];
+    if (!wallet) return;
+    await apiRequest(`/api/gift-cards/${wallet.id}/mutate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        balanceDelta: creditUsd,
+        pointsDelta: creditPoints,
+        note: `Plan ${plan.planName} · pago del ${paymentDate}`,
+        idempotencyKey: `plan-${plan.id}-${paymentDate}`,
+      }),
+    }).catch(() => undefined);
+  };
+
   const handleConfirmPlan = async (plan: PlanRecord) => {
     if (!isOperational || busy) return;
     setBusy(true);
     setFeedback(null);
     try {
+      const confirmDate = planTodayISO();
       await apiRequest(`/api/plan-registry/${plan.id}/confirm`, {
         method: 'POST',
-        body: JSON.stringify({ paymentDate: planTodayISO() }),
+        body: JSON.stringify({ paymentDate: confirmDate }),
       });
+      // Punto 26: el pago confirmado acumula valor y puntos del plan en la VESO Wallet.
+      await creditPlanToWallet(plan, confirmDate);
       onRefreshData();
       setFeedback({ ok: true, text: `Pago confirmado: ${plan.fullName} ya tiene el ${planBadgeLabel(plan.planName)} activo.` });
     } catch (err) {
@@ -488,6 +518,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         method: 'POST',
         body: JSON.stringify({ action, ...extra }),
       });
+      // Punto 26: una reactivación con fecha de pago nueva también acumula en la VESO Wallet.
+      if (action === 'reactivar' && extra.paymentDate && extra.paymentDate !== plan.paymentDate) {
+        await creditPlanToWallet(plan, extra.paymentDate);
+      }
       setPlanAction(null);
       setPlanReason('');
       onRefreshData();
