@@ -1091,7 +1091,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     title={blocked && patBlocked[normalizeHour(h)] ? patBlocked[normalizeHour(h)] : undefined}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
                       blocked
-                        ? 'border-dashed border-[#e290a5]/30 bg-[#fff0f3]/30 text-[#412a56]/30 opacity-25 cursor-not-allowed'
+                        ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
                         : busy
                           ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
                           : active
@@ -2090,7 +2090,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                     onClick={() => setAgHour(h)}
                     className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
                       blocked
-                        ? 'border-dashed border-[#e290a5]/30 bg-[#fff0f3]/30 text-[#412a56]/30 opacity-25 cursor-not-allowed'
+                        ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
                         : busy
                           ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
                           : active
