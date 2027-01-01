@@ -1565,7 +1565,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                   <div>
                     <p className="font-bold text-[#412a56]">{s.name}</p>
                     <p className="flex items-center gap-1 text-xs text-[#1d1822]/70 tabular-nums">
-                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[#f29499]">
+                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[#e290a5]">
                         {specialtyIcon(specName, 'h-3.5 w-3.5')}
                       </span>
                       {specName} · ${s.price.toFixed(2)} · +{s.pointsAwarded} pts · {s.durationMinutes} min / aprox
