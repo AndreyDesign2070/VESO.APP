@@ -1306,7 +1306,7 @@ export default function App() {
                                 >
                                   <span className="inline-flex items-center gap-1.5">
                                     <span
-                                      className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[#fdf1f1] text-[#f29499] ${
+                                      className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[#fdf1f1] text-[#e290a5] ${
                                         idx === 0 ? 'h-7 w-7' : 'h-6 w-6'
                                       }`}
                                     >
