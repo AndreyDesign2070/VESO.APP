@@ -735,10 +735,13 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                     <p className="text-xs font-bold text-[#412a56]">Canjear beneficio</p>
                     <p className="mt-1 text-[11px] text-[#1d1822]/65">
                       Abona a esta tarjeta los puntos configurados de tu aliado. Se registra una sola vez por canje.
+                      {lookup.patient && !lookup.patient.isActive
+                        ? ' El paciente está inactivo: el canje automático está bloqueado (usa el ajuste manual si hace falta).'
+                        : ''}
                     </p>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || (lookup.patient ? !lookup.patient.isActive : false)}
                       onClick={() => void handleRedeemBenefit()}
                       className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#e290a5] px-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60"
                     >
