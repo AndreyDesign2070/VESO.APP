@@ -672,6 +672,24 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                     </div>
                   </div>
 
+                  {/* Punto 7 del Word: confirmacion de que el paciente esta activo */}
+                  {lookup.patient ? (
+                    <div
+                      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[11px] font-semibold ${
+                        lookup.patient.isActive
+                          ? 'bg-[#e7f6ec] text-[#1f7a3d]'
+                          : 'bg-[#fff0f3] text-[#a3243f]'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>
+                        {lookup.patient.isActive
+                          ? `Paciente activo: ${lookup.patient.fullName}`
+                          : `Paciente inactivo: ${lookup.patient.fullName}. Revisa antes de sumar puntos.`}
+                      </span>
+                    </div>
+                  ) : null}
+
                   {/* Nota de operación */}
                   <div>
                     <label className="block text-[11px] font-semibold text-[#412a56]">Motivo / nota del movimiento</label>
