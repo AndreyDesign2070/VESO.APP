@@ -297,6 +297,8 @@ export interface GiftCardRequest {
   giftCardId?: string | null;
   paymentBank?: string;
   paymentReceipt?: string;
+  /** Punto 32: nombre de la ordenanza tal como aparece en la transferencia. */
+  paymentOrderName?: string;
   paymentNote?: string;
 }
 
