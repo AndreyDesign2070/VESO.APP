@@ -73,6 +73,8 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [memberTab, setMemberTab] = useState<'wallet' | 'planes'>('wallet');
   // Punto 37: VESO Wallet Familiar del personal de la empresa.
   const [familiarBusy, setFamiliarBusy] = useState(false);
+  // Pedido de main: borrar una tarjeta VESO con confirmacion (Admin y Gerente).
+  const [deleteCardTarget, setDeleteCardTarget] = useState<GiftCardRecord | null>(null);
   const myFamiliarCard = (giftCards || []).find(
     (g) => g.ownerUserId === user?.id && g.familiar === true && !g.deletedAt && g.status === 'activa'
   );
@@ -689,6 +691,27 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     }
   };
 
+  const handleDeleteCard = async () => {
+    if (!deleteCardTarget || busy) return;
+    const target = deleteCardTarget;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/gift-cards/${target.id}`, { method: 'DELETE' });
+      clearETagCache('/api/gift-cards');
+      setDeleteCardTarget(null);
+      onRefreshData();
+      setFeedback({
+        ok: true,
+        text: `Tarjeta ${target.code} borrada: se eliminaron el saldo, los puntos y el historial de movimientos.`,
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo borrar la tarjeta.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRequestFamiliar = async () => {
     if (familiarBusy || !user) return;
     setFamiliarBusy(true);
@@ -912,6 +935,15 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 >
                   <Ban className="h-3.5 w-3.5" />
                   Anular
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteCardTarget(card)}
+                  title="Borrar tarjeta definitivamente"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-red-300 bg-white px-3 text-xs font-semibold text-red-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Borrar
                 </button>
               </div>
             </div>
@@ -2233,6 +2265,37 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {deleteCardTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6">
+            <h3 className="text-lg font-bold text-[#412a56]">
+              ¿Borrar la tarjeta {deleteCardTarget.code}?
+            </h3>
+            <p className="mt-2 text-sm text-[#1d1822]/80">
+              Se borran el saldo (${deleteCardTarget.balanceUsd.toFixed(2)}), los {deleteCardTarget.points} puntos y todo
+              el historial de movimientos de {deleteCardTarget.ownerName}. Esta acción no se puede deshacer.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCardTarget(null)}
+                className="min-h-[40px] rounded-xl border border-[#e5dce9] px-4 text-sm font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteCard}
+                disabled={busy}
+                className="min-h-[40px] rounded-xl bg-red-600 px-4 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                Borrar definitivamente
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
