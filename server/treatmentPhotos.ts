@@ -1,9 +1,10 @@
 // Fotos de seguimiento de tratamiento: antes / después por tratamiento.
 //
-// Regla del cliente: cada tratamiento guarda como máximo DOS fotos.
-// Al subir una nueva, la "después" anterior pasa a ser la "antes" y la "antes"
-// vieja se borra. El historial se conserva porque cada tratamiento (condición)
-// tiene su propio par.
+// Regla del cliente (punto 21 del Word del 31 dic): cada tratamiento guarda
+// como máximo CINCO fotos. Al subir la sexta, la más antigua sale del historial:
+// se archiva en el Drive del cliente (con fecha y título) y se borra del bucket.
+// `before` y `after` se siguen llenando (primera y última foto) para que las
+// pantallas viejas no se rompan; la lista completa viaja en `photos`.
 //
 // Las fotos viven en Cloud Storage (bucket de Firebase del proyecto), NUNCA en
 // Firestore: un documento de Firestore con una foto en base64 cuesta cientos de
@@ -20,6 +21,7 @@ import { initializeApp, getApps, getApp, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import { syncFileToDrive } from './driveSync.js';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -30,6 +32,7 @@ interface FirebaseAppletConfig {
 const PAIRS_COLLECTION = 'treatmentPhotoPairs';
 const OBJECT_PREFIX = 'treatment-photos';
 const MAX_PHOTO_BYTES = 220 * 1024; // margen sobre los 120 KB que produce la app
+const MAX_PHOTOS = 5; // punto 21: hasta 5 fotos por tratamiento
 const OPERATIONAL_ROLES = ['superadmin', 'admin', 'gerente', 'empleado'];
 
 let cachedApp: App | null = null;
@@ -92,6 +95,8 @@ interface PhotoPair {
   patientUserId: string;
   conditionKey: string;
   conditionName: string;
+  /** Historial completo, de la más antigua a la más nueva (máximo MAX_PHOTOS). */
+  photos: PhotoRef[];
   before: PhotoRef | null;
   after: PhotoRef | null;
   updatedAt: string;
@@ -102,6 +107,7 @@ interface PublicPair {
   patientUserId: string;
   conditionKey: string;
   conditionName: string;
+  photos: PhotoRef[];
   before: PhotoRef | null;
   after: PhotoRef | null;
   updatedAt: string;
@@ -118,15 +124,27 @@ function pickPhoto(value: unknown): PhotoRef | null {
   };
 }
 
+function pickPhotos(raw: Record<string, unknown>): PhotoRef[] {
+  const list = Array.isArray(raw.photos) ? raw.photos : [];
+  const picked = list.map((p) => pickPhoto(p)).filter((p): p is PhotoRef => Boolean(p));
+  if (picked.length > 0) return picked.slice(-MAX_PHOTOS);
+  // Compatibilidad con pares viejos (solo antes/después).
+  const legacy = [pickPhoto(raw.before), pickPhoto(raw.after)].filter(
+    (p): p is PhotoRef => Boolean(p)
+  );
+  return legacy;
+}
+
 function publicPair(raw: Record<string, unknown>): PublicPair {
-  const pick = pickPhoto;
+  const photos = pickPhotos(raw);
   return {
     id: String(raw.id || ''),
     patientUserId: String(raw.patientUserId || ''),
     conditionKey: String(raw.conditionKey || ''),
     conditionName: String(raw.conditionName || ''),
-    before: pick(raw.before),
-    after: pick(raw.after),
+    photos,
+    before: photos[0] || null,
+    after: photos[photos.length - 1] || null,
     updatedAt: String(raw.updatedAt || ''),
   };
 }
@@ -234,33 +252,112 @@ export function registerTreatmentPhotoRoutes(
       const docId = pairId(patientUserId, conditionKey);
       const ref = db.collection(PAIRS_COLLECTION).doc(docId);
 
+      const newRef: PhotoRef = { mediaId, uploadedAt, sizeBytes: buffer.byteLength };
       const result = await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const prev = (snap.exists ? snap.data() : {}) as Record<string, unknown>;
         const previous = publicPair({ ...prev, id: docId });
-        // La "después" anterior pasa a ser la "antes"; la "antes" vieja se descarta.
+        // Historial: se agrega la nueva al final. Si pasa de MAX_PHOTOS, la más
+        // antigua sale del historial y se archiva en Drive (con fecha y título).
+        const all = [...previous.photos, newRef];
+        const overflow = all.length > MAX_PHOTOS ? all.slice(0, all.length - MAX_PHOTOS) : [];
+        const kept = all.slice(-MAX_PHOTOS);
         const nextPair: PhotoPair = {
           id: docId,
           patientUserId,
           conditionKey,
           conditionName,
-          before: previous.after,
-          after: { mediaId, uploadedAt, sizeBytes: buffer.byteLength },
+          photos: kept,
+          before: kept[0] || null,
+          after: kept[kept.length - 1] || null,
           updatedAt: uploadedAt,
         };
         tx.set(ref, nextPair as unknown as Record<string, unknown>);
-        return { pair: nextPair, oldBefore: previous.before };
+        return { pair: nextPair, archived: overflow, patientName: previous.conditionName };
       });
 
-      if (result.oldBefore && result.oldBefore.mediaId) {
-        const oldPath = `${OBJECT_PREFIX}/${patientUserId}/${result.oldBefore.mediaId}.webp`;
-        await bucket.file(oldPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+      // Archivo de las fotos que salieron del historial: van al Drive del cliente
+      // con fecha y título, y después se borran del bucket.
+      if (result.archived.length > 0) {
+        const { db: db2 } = getServices();
+        const patientSnap = await db2.collection('users').doc(patientUserId).get().catch(() => null);
+        const patientName = String(
+          (patientSnap && patientSnap.exists && patientSnap.get('fullName')) || 'Paciente'
+        );
+        for (const old of result.archived) {
+          const oldPath = `${OBJECT_PREFIX}/${patientUserId}/${old.mediaId}.webp`;
+          try {
+            const [bytes] = await bucket.file(oldPath).download();
+            const dateLabel = new Date(old.uploadedAt || uploadedAt)
+              .toLocaleDateString('es-EC', { day: '2-digit', month: '2-digit', year: 'numeric' })
+              .replace(/\//g, '-');
+            const title = `${patientName} - ${conditionName} - ${dateLabel} - Foto de seguimiento`;
+            const drive = await syncFileToDrive({
+              target: 'multimedia_fotos',
+              filename: `${title}.webp`,
+              mimeType: 'image/webp',
+              base64Data: bytes.toString('base64'),
+              replaceByName: false,
+            });
+            if (!drive) {
+              // Si Drive no está vinculado, la foto NO se borra: no se pierde nada.
+              console.warn('[treatment-photos] Drive sin vincular: no se archivo la foto', old.mediaId);
+              continue;
+            }
+          } catch (err) {
+            console.warn(
+              '[treatment-photos] no se pudo archivar en Drive:',
+              err instanceof Error ? err.message : err
+            );
+            continue;
+          }
+          await bucket.file(oldPath).delete({ ignoreNotFound: true }).catch(() => undefined);
+        }
       }
 
       res.json({ pair: publicPair(result.pair as unknown as Record<string, unknown>) });
     } catch (err) {
       console.error('[treatment-photos] no se pudo guardar la foto:', err instanceof Error ? err.message : err);
       res.status(500).json({ error: 'No se pudo guardar la foto. Intenta de nuevo.' });
+    }
+  });
+
+  // ---- Imagen concreta del historial (hasta 5 fotos) ----
+  app.get('/api/treatment-photos/:pairId/media/:mediaId', async (req: Request, res: Response) => {
+    if (!applyRateLimit(req, res, 'treatment-photos-file', 120, 60_000)) return;
+    const me = await requireUser(req, res);
+    if (!me) return;
+    const mediaId = String(req.params.mediaId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!mediaId) {
+      res.status(400).json({ error: 'Foto no válida.' });
+      return;
+    }
+    try {
+      const { db, bucketName } = getServices();
+      const snap = await db.collection(PAIRS_COLLECTION).doc(req.params.pairId).get();
+      if (!snap.exists) {
+        res.status(404).json({ error: 'Foto no encontrada.' });
+        return;
+      }
+      const pair = publicPair(snap.data() as Record<string, unknown>);
+      const owner = String(pair.patientUserId || '');
+      if (owner !== me.uid && !OPERATIONAL_ROLES.includes(me.role)) {
+        res.status(403).json({ error: 'No tienes acceso a esta foto.' });
+        return;
+      }
+      if (!pair.photos.some((p) => p.mediaId === mediaId)) {
+        res.status(404).json({ error: 'Esa foto ya no está en el historial.' });
+        return;
+      }
+      const bucket = getStorage(cachedApp!).bucket(bucketName);
+      const [buffer] = await bucket.file(`${OBJECT_PREFIX}/${owner}/${mediaId}.webp`).download();
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.send(buffer);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo abrir la foto.';
+      const notFound = /No such object|404/i.test(message);
+      res.status(notFound ? 404 : 500).json({ error: 'No se pudo abrir la foto.' });
     }
   });
 
