@@ -3367,7 +3367,7 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
     const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso() });
+    await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso(), notCompletedByName: null, notCompletedAt: null });
     return { ok: true } as T;
   }
 
@@ -3379,6 +3379,19 @@ export async function handleVesoApiRequest<T>(
       confirmedByUserId: me?.id || '',
       confirmedByName: me?.fullName || '',
       confirmedAt: nowIso(),
+    });
+    return { ok: true } as T;
+  }
+
+  // Punto 33 del Word: "No completada" - gerencia/admin dejan la tarea con una X en rojo.
+  if (pathname.startsWith('/api/goals/') && pathname.endsWith('/notcomplete') && method === 'POST') {
+    const me = await getCurrentProfile();
+    const id = pathname.split('/')[3];
+    await updateDoc(doc(firestoreDb, 'goals', id), {
+      status: 'no_completada',
+      notCompletedByUserId: me?.id || '',
+      notCompletedByName: me?.fullName || '',
+      notCompletedAt: nowIso(),
     });
     return { ok: true } as T;
   }
