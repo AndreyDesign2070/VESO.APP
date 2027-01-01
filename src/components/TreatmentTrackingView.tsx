@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
+import { PatientFeedback } from './PatientFeedback';
 import {
   fetchTreatmentPhotoBlobUrl,
   fetchTreatmentPhotoPairs,
@@ -241,6 +242,12 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           isPatient ? user.fullName : patients.find((p) => p.id === selectedPatientId)?.fullName
         }
         canManage={isManager}
+      />
+
+      {/* Punto 9 del Word: como se sintio el paciente */}
+      <PatientFeedback
+        patientUserId={isPatient ? user.id : selectedPatientId}
+        isPatient={isPatient}
       />
 
       {/* Formulario EXCLUSIVO para el paciente */}
