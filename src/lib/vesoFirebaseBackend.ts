@@ -2268,6 +2268,7 @@ export async function handleVesoApiRequest<T>(
       issuedByUserId: me.id,
       issuedByName: me.fullName,
       cardType,
+      familiar: body.familiar === true,
       status: 'activa',
       balanceUsd,
       points,
@@ -2445,6 +2446,11 @@ export async function handleVesoApiRequest<T>(
     const me = await getCurrentProfile();
     if (!me) throw new Error('Inicia sesión para solicitar una Gift Card.');
     // Compute isFirstTime & bonusPoints server-side (ignore untrusted client values)
+    // Punto 37: VESO Wallet Familiar, solo para el personal de la empresa.
+    const isFamiliar = body.requestType === 'familiar';
+    if (isFamiliar && !['superadmin', 'admin', 'gerente', 'empleado'].includes(me.role)) {
+      throw new Error('La VESO Wallet Familiar es solo para el personal de la empresa.');
+    }
     const isRecharge = body.requestType === 'recarga' && Boolean(body.giftCardId);
     const targetUserId = String(body.targetUserId || '').trim();
     const isGift = !isRecharge && body.requestType === 'regalo' && targetUserId.length > 0;
@@ -2484,7 +2490,8 @@ export async function handleVesoApiRequest<T>(
       resolvedByUserId: null,
       resolvedByName: null,
       note: String(body.note || ''),
-      requestType: isRecharge ? 'recarga' : isGift ? 'regalo' : 'nueva',
+      requestType: isFamiliar ? 'familiar' : isRecharge ? 'recarga' : isGift ? 'regalo' : 'nueva',
+      familiar: isFamiliar,
       targetUserId: isGift ? targetUserId : null,
       targetName: isGift ? String(body.targetName || '').slice(0, 160) : '',
       giftCardId: body.giftCardId || null,
@@ -2495,7 +2502,11 @@ export async function handleVesoApiRequest<T>(
     };
     await setDoc(doc(firestoreDb, 'giftCardRequests', id), reqDoc);
     await createNotificationDoc(me, {
-      title: isGift ? 'Nueva solicitud de regalo de Gift Card' : 'Nueva solicitud de Gift Card',
+      title: isFamiliar
+        ? 'Nueva solicitud de VESO Wallet Familiar'
+        : isGift
+          ? 'Nueva solicitud de regalo de Gift Card'
+          : 'Nueva solicitud de Gift Card',
       body: isGift
         ? `${reqDoc.fullName} quiere regalar $${reqDoc.amountUsd.toFixed(2)} a ${reqDoc.targetName || 'otro paciente'}.`
         : `${reqDoc.fullName} solicitó $${reqDoc.amountUsd.toFixed(2)}.`,
@@ -2567,9 +2578,10 @@ export async function handleVesoApiRequest<T>(
             ownerUserId: r.requesterUserId,
             ownerName: r.fullName,
             cardType: 'vip',
+            familiar: r.familiar === true,
             balanceUsd: r.amountUsd,
             points: bonusPts,
-            note: 'Solicitud confirmada',
+            note: r.familiar === true ? 'VESO Wallet Familiar' : 'Solicitud confirmada',
           }),
         });
       }
