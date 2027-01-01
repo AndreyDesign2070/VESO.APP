@@ -12,9 +12,24 @@ import { apiRequest } from './api';
 import { firestoreDb } from './firebase';
 import type { TreatmentProgressEntry } from './types';
 
-export type ClinicalNoteKind = 'nota_privada' | 'indicacion';
+export type ClinicalNoteKind = 'nota_privada' | 'indicacion' | 'seguimiento_activo' | 'seguimiento_fin';
 
 export const CLINICAL_NOTE_KINDS: ClinicalNoteKind[] = ['nota_privada', 'indicacion'];
+
+/** Punto 23: el paciente queda "en seguimiento" hasta que se marque lo contrario. */
+export function isInFollowUp(logs: TreatmentProgressEntry[], patientUserId: string): boolean {
+  const marks = logs
+    .filter(
+      (l) =>
+        l.patientUserId === patientUserId &&
+        (l.kind === 'seguimiento_activo' || l.kind === 'seguimiento_fin') &&
+        !(l as unknown as { deletedAt?: string }).deletedAt
+    )
+    .slice()
+    .sort((a, b) => String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')));
+  const last = marks[marks.length - 1];
+  return last ? last.kind === 'seguimiento_activo' : false;
+}
 
 export function isClinicalNote(entry: TreatmentProgressEntry): boolean {
   return entry.kind === 'nota_privada' || entry.kind === 'indicacion';
@@ -60,4 +75,18 @@ export function formatNoteDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleString('es-EC', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Marca o quita el seguimiento del paciente (punto 23). */
+export async function setFollowUp(input: {
+  patientUserId: string;
+  patientName: string;
+  on: boolean;
+}): Promise<void> {
+  await createClinicalNote({
+    patientUserId: input.patientUserId,
+    patientName: input.patientName,
+    kind: input.on ? 'seguimiento_activo' : 'seguimiento_fin',
+    text: input.on ? 'Paciente en seguimiento' : 'Paciente fuera de seguimiento',
+  });
 }
