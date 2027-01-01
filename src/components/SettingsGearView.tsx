@@ -2111,7 +2111,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {([
                 { key: 'walletCardImageUrl', label: 'VESO Wallet', file: 'VESO_Wallet', size: '1150 x 435 px · 2.6:1' },
-                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad', size: '1000 x 560 px · 16:9' },
+                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad', size: '960 x 640 px · 3:2' },
                 { key: 'planEssentialImageUrl', label: 'Plan Essential', file: 'Plan_Essential', size: '620 x 195 px · 3.2:1' },
                 { key: 'planGoldImageUrl', label: 'Plan Gold', file: 'Plan_Gold', size: '620 x 195 px · 3.2:1' },
                 { key: 'planBlackImageUrl', label: 'Plan Black', file: 'Plan_Black', size: '620 x 195 px · 3.2:1' },
