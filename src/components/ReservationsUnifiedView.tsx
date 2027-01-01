@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { PaymentProofNotice } from './PaymentProofNotice';
 import type {
   BookingRecord,
   ComboPackage,
@@ -1439,35 +1440,26 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
 
               <p className="text-xs text-[#1d1822]/75">
                 {patResultModal.insufficient
-                  ? 'Tu reservación quedó en estado PENDIENTE. Coordina el pago del valor extra por WhatsApp; en cuanto se confirme el pago, nuestro equipo confirmará tu cita.'
-                  : 'Tu reservación quedó en estado PENDIENTE hasta que un empleado, gerente o administrador la confirme.'}
+                  ? 'Tu reservación quedó en estado PENDIENTE. Con el comprobante de pago, el equipo confirma tu cita.'
+                  : 'Tu reservación quedó en estado PENDIENTE hasta que el personal la confirme.'}
               </p>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <a
-                  href={buildWhatsappUrl(
-                    config.contactWhatsapp,
-                    `Hola VESO Integral, acabo de reservar ${patResultModal.servicesSummary} para el ${patResultModal.date} a las ${patResultModal.hour}.${
-                      patResultModal.insufficient
-                        ? ` Mi Gift Card no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar.`
-                        : ' Quedo atento/a a la confirmación de mi cita.'
-                    }`
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#ffb5c0] px-4 text-sm font-bold text-[#412a56]"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  {patResultModal.insufficient ? 'Pagar extra por WhatsApp' : 'Escribir por WhatsApp'}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPatResultModal(null)}
-                  className="min-h-[44px] rounded-xl bg-[#412a56] px-5 text-sm font-bold text-white cursor-pointer"
-                >
-                  Entendido
-                </button>
-              </div>
+              <PaymentProofNotice
+                whatsapp={config.contactWhatsapp}
+                waText={`Hola VESO Integral, acabo de reservar ${patResultModal.servicesSummary} para el ${patResultModal.date} a las ${patResultModal.hour}.${
+                  patResultModal.insufficient
+                    ? ` Mi Gift Card no alcanza y deseo pagar el valor extra de $${patResultModal.extraUsd.toFixed(2)} para confirmar. Adjunto mi comprobante de pago.`
+                    : ' Adjunto mi comprobante de pago para que confirmen mi cita.'
+                }`}
+              />
+
+              <button
+                type="button"
+                onClick={() => setPatResultModal(null)}
+                className="min-h-[44px] w-full rounded-xl border border-[#e5dce9] px-5 text-sm font-bold text-[#412a56] cursor-pointer"
+              >
+                Entendido
+              </button>
             </div>
           </div>
         )}
