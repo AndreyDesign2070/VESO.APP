@@ -950,6 +950,15 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleMutateCard(card.id, 'estado', { status: 'vencida' })}
+                  title="Marcar la tarjeta como vencida"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#e6dccb] px-3 text-xs font-semibold text-[#3e2b56] cursor-pointer"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Marcar vencida
+                </button>
+                <button
+                  type="button"
                   onClick={() => setDeleteCardTarget(card)}
                   title="Borrar tarjeta definitivamente"
                   className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-red-300 bg-white px-3 text-xs font-semibold text-red-600 cursor-pointer"
