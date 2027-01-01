@@ -53,9 +53,9 @@ const DEFAULT_HOURS = [
 ];
 
 const DEFAULT_VIP_TIERS = [
-  { id: 'tier_aura', name: 'AURA', monthlyPrice: 0, description: '' },
-  { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0, description: '' },
-  { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0, description: '' },
+  { id: 'tier_aura', name: 'AURA', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
+  { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
+  { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0, description: '', walletCreditUsd: 0, points: 0 },
 ];
 
 const normalizeVipTiers = (tiers?: SiteConfig['vipTiers']) => {
@@ -65,6 +65,8 @@ const normalizeVipTiers = (tiers?: SiteConfig['vipTiers']) => {
       name: t.name || DEFAULT_VIP_TIERS[i]?.name || `Plan ${i + 1}`,
       monthlyPrice: Number(t.monthlyPrice) || 0,
       description: t.description || '',
+      walletCreditUsd: Math.max(0, Number(t.walletCreditUsd) || 0),
+      points: Math.max(0, Math.round(Number(t.points) || 0)),
     }));
   }
   if (Array.isArray(tiers) && tiers.length > 0) {
@@ -73,6 +75,8 @@ const normalizeVipTiers = (tiers?: SiteConfig['vipTiers']) => {
       name: tiers[i]?.name || def.name,
       monthlyPrice: Number(tiers[i]?.monthlyPrice) || 0,
       description: tiers[i]?.description || '',
+      walletCreditUsd: Math.max(0, Number(tiers[i]?.walletCreditUsd) || 0),
+      points: Math.max(0, Math.round(Number(tiers[i]?.points) || 0)),
     }));
   }
   return DEFAULT_VIP_TIERS.map((t) => ({ ...t }));
@@ -1000,7 +1004,9 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <div>
               <h3 className="text-sm font-bold text-[#412a56]">Planes VIP (AURA · DERMALUX · ELIXIR)</h3>
               <p className="text-xs text-[#1d1822]/70">
-                Configura el nombre, valor mensual (USD) y descripción de cada nivel de membresía VIP.
+                Configura el nombre, valor mensual (USD) y descripción de cada nivel de membresía VIP. El saldo y los
+                puntos que definas aquí se acumulan en la VESO Wallet del paciente cada vez que se confirma el pago del
+                plan.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -1036,6 +1042,40 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                       }}
                       className="mt-1 w-full min-h-[38px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums"
                     />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#412a56]">Acumula en VESO Wallet (USD)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={tier.walletCreditUsd ?? 0}
+                      onChange={(e) => {
+                        const next = normalizeVipTiers(draft.vipTiers);
+                        next[idx] = { ...next[idx], walletCreditUsd: Math.max(0, Number(e.target.value) || 0) };
+                        setDraft({ ...draft, vipTiers: next });
+                      }}
+                      placeholder="0.00"
+                      className="mt-1 w-full min-h-[38px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums"
+                    />
+                    <p className="mt-1 text-[10px] text-[#1d1822]/60">Saldo que se suma a su VESO Wallet en cada pago confirmado.</p>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#412a56]">Puntos por pago</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={tier.points ?? 0}
+                      onChange={(e) => {
+                        const next = normalizeVipTiers(draft.vipTiers);
+                        next[idx] = { ...next[idx], points: Math.max(0, Math.round(Number(e.target.value) || 0)) };
+                        setDraft({ ...draft, vipTiers: next });
+                      }}
+                      placeholder="0"
+                      className="mt-1 w-full min-h-[38px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums"
+                    />
+                    <p className="mt-1 text-[10px] text-[#1d1822]/60">Puntos que se acumulan en cada pago confirmado.</p>
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-[#412a56]">Descripción breve</label>
