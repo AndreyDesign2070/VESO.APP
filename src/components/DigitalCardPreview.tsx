@@ -143,7 +143,7 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
                       <img
                         src={doctorPhotoUrl}
                         alt={doc.name}
-                        className="h-12 w-12 shrink-0 rounded-full object-contain"
+                        className="h-12 w-12 shrink-0 rounded-full object-cover object-[50%_6%]"
                         referrerPolicy="no-referrer"
                       />
                     ) : null}
