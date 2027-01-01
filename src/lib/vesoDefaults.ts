@@ -50,6 +50,7 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
       { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0, walletCreditUsd: 0, points: 0 },
     ],
     vipBenefitsSummary: [],
+    gallery: [],
     giftCardImageUrl: '',
     driveOwnerEmail: 'vesodermat.app@gmail.com',
     driveScriptUrl: '',
