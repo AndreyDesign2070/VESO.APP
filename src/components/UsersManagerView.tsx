@@ -78,6 +78,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<PublicUser | null>(null);
   const [busy, setBusy] = useState(false);
+  // Confirmación del borrado real de un usuario (Punto 31 no: borrado de usuarios).
+  const [deleteTarget, setDeleteTarget] = useState<PublicUser | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [protectedAlert, setProtectedAlert] = useState<string | null>(null);
 
@@ -314,10 +316,6 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
       setProtectedAlert(msg);
       return;
     }
-    const ok = window.confirm(
-      `¿Eliminar definitivamente a ${u.fullName} (@${u.username})?\n\nSe borran también su plan, sus reservas, sus registros de tratamiento y sus tarjetas VESO. La cuenta ya no podrá entrar a la app.`
-    );
-    if (!ok) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -965,7 +963,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                         {canManageAdmins && !isSuperAdminAccount(u) && u.id !== currentUser.id && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(u)}
+                            onClick={() => setDeleteTarget(u)}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-white text-[#c0243f] cursor-pointer"
                             title="Eliminar definitivamente"
                           >
@@ -985,7 +983,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(u)}
+                          onClick={() => setDeleteTarget(u)}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-[#fff0f3] text-[#c0243f] cursor-pointer"
                           title="Eliminar definitivamente"
                         >
@@ -1399,6 +1397,47 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
         </div>
       )}
       {/* Modal de protección de cuenta SuperAdmin */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-[#c0243f] bg-white p-6 shadow-2xl veso-fade-in">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#fff0f3] text-[#c0243f]">
+                <UserX className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#412a56]">¿Eliminar a {deleteTarget.fullName}?</h3>
+                <p className="text-xs font-semibold text-[#412a56]/75">@{deleteTarget.username}</p>
+              </div>
+            </div>
+            <div className="space-y-1.5 rounded-2xl bg-[#fff0f3] px-4 py-3 text-sm font-semibold text-[#412a56]">
+              <p>Se borran también su plan, sus reservas, sus registros de tratamiento y sus tarjetas VESO.</p>
+              <p className="text-xs text-[#c0243f]">La cuenta ya no podrá entrar a la app. Esta acción no se puede deshacer.</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="w-full min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const target = deleteTarget;
+                  setDeleteTarget(null);
+                  await handleDelete(target);
+                }}
+                className="w-full min-h-[44px] rounded-xl bg-[#c0243f] text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
+              >
+                {busy ? 'Eliminando…' : 'Eliminar definitivamente'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {protectedAlert && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/65 p-4" role="alertdialog" aria-modal="true">
           <div className="w-full max-w-sm space-y-4 rounded-3xl border border-[#ffb5c0] bg-white p-6 shadow-2xl veso-fade-in">
