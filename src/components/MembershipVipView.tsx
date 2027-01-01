@@ -1134,9 +1134,14 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               (p) => p.planId === tier.id && ['pendiente', 'activo'].includes(effectivePlanStatus(p))
             );
             const dark = idx === 2;
-            const cardClass = `rounded-3xl border p-4 veso-bento-card ${
-              dark ? 'border-[#412a56] bg-[#412a56] text-white veso-mesh-card' : 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
-            }`;
+            // Acabado metalico por plan: plateado (Essential), dorado (Gold) y negro (Black).
+            const metalClass =
+              [
+                'border-[#c6ccd6] bg-gradient-to-br from-[#f7f8fa] via-[#dfe3e9] to-[#b7bec8] text-[#241f2a]',
+                'border-[#d7b968] bg-gradient-to-br from-[#fcf2cc] via-[#e9ce87] to-[#c6a04b] text-[#3a2a08]',
+                'border-[#4a4152] bg-gradient-to-br from-[#3b3442] via-[#221d27] to-[#0b0910] text-white',
+              ][Math.min(idx, 2)] || 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]';
+            const cardClass = `relative overflow-hidden rounded-3xl border p-4 veso-bento-card ${metalClass}`;
             // Punto 42: diseno propio del plan, si se subio en Configuracion.
             const planImage = [config.planEssentialImageUrl, config.planGoldImageUrl, config.planBlackImageUrl][idx] || '';
             const body = (
