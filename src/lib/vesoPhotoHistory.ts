@@ -97,26 +97,40 @@ export function mergeTrackingPhotos(
   logs: TreatmentProgressEntry[],
   legacyPairs: TreatmentPhotoPair[]
 ): TrackingPhoto[] {
-  const photos = buildTrackingPhotos(logs);
-  const known = new Set(photos.map((p) => p.mediaId));
+  // Dónde vive cada foto del sistema anterior: mediaId -> par + ranura.
+  const legacyByMediaId = new Map<string, { pairId: string; slot: TreatmentPhotoSlot }>();
   for (const pair of legacyPairs) {
     const slots: TreatmentPhotoSlot[] = ['before', 'after'];
     for (const slot of slots) {
       const ref = slot === 'before' ? pair.before : pair.after;
-      if (!ref?.mediaId || known.has(ref.mediaId)) continue;
-      known.add(ref.mediaId);
-      photos.push({
-        key: `legacy:${pair.id}:${slot}`,
-        mediaId: ref.mediaId,
-        logId: null,
-        conditionName: String(pair.conditionName || 'Sin tratamiento'),
-        patientName: '',
-        date: String(ref.uploadedAt || pair.updatedAt || ''),
-        score: 0,
-        source: 'servidor',
-        legacy: { pairId: pair.id, slot },
-      });
+      if (ref?.mediaId) legacyByMediaId.set(ref.mediaId, { pairId: pair.id, slot });
     }
+  }
+
+  // Un registro puede apuntar a una foto del sistema anterior: en ese caso se le
+  // pega la ubicación vieja para poder mostrarla.
+  const photos = buildTrackingPhotos(logs).map((photo) => {
+    const legacy = legacyByMediaId.get(photo.mediaId);
+    return legacy ? { ...photo, source: 'servidor' as const, legacy } : photo;
+  });
+
+  const known = new Set(photos.map((p) => p.mediaId));
+  for (const [mediaId, legacy] of legacyByMediaId) {
+    if (known.has(mediaId)) continue;
+    known.add(mediaId);
+    const pair = legacyPairs.find((p) => p.id === legacy.pairId);
+    const ref = legacy.slot === 'before' ? pair?.before : pair?.after;
+    photos.push({
+      key: `legacy:${legacy.pairId}:${legacy.slot}`,
+      mediaId,
+      logId: null,
+      conditionName: String(pair?.conditionName || 'Sin tratamiento'),
+      patientName: '',
+      date: String(ref?.uploadedAt || pair?.updatedAt || ''),
+      score: 0,
+      source: 'servidor',
+      legacy,
+    });
   }
   return photos.sort((a, b) => a.date.localeCompare(b.date));
 }
