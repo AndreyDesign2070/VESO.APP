@@ -11,20 +11,26 @@
 // Nada se borra antes de que el archivo exista en Drive.
 
 import { deleteDoc, doc, getDoc, updateDoc } from 'firebase/firestore';
-import { firestoreDb } from './firebase';
+import { firebaseAuth, firestoreDb } from './firebase';
 import { apiRequest, uploadMediaFile } from './api';
 import { callAppsScript, validateDriveScriptUrl } from './vesoDriveClient';
-import type { SiteConfig, TreatmentProgressEntry } from './types';
+import type { SiteConfig, TreatmentPhotoPair, TreatmentPhotoSlot, TreatmentProgressEntry } from './types';
 
 export const MAX_TRACKING_PHOTOS = 5;
 
 export interface TrackingPhoto {
+  /** Clave única para React y para las etiquetas. */
+  key: string;
   mediaId: string;
-  logId: string;
+  /** Registro de seguimiento al que pertenece (null si viene del sistema anterior). */
+  logId: string | null;
   conditionName: string;
   patientName: string;
   date: string;
   score: number;
+  /** 'app' = foto guardada por la app; 'servidor' = foto del sistema anterior (Cloud Run). */
+  source: 'app' | 'servidor';
+  legacy?: { pairId: string; slot: TreatmentPhotoSlot };
 }
 
 /** Fotos de avance (no logros, no etiquetas, no feedback), de la más vieja a la más nueva. */
@@ -35,12 +41,14 @@ export function buildTrackingPhotos(logs: TreatmentProgressEntry[]): TrackingPho
       return !log.kind || log.kind === 'avance';
     })
     .map((log) => ({
+      key: `log:${log.id}`,
       mediaId: String(log.photoMediaId),
       logId: log.id,
       conditionName: String(log.conditionName || 'Sin tratamiento'),
       patientName: String(log.patientName || ''),
       date: String(log.recordedAt || ''),
       score: Number(log.score || 0),
+      source: 'app' as const,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -49,6 +57,74 @@ export function buildTrackingPhotos(logs: TreatmentProgressEntry[]): TrackingPho
 export function groupTrackingPhotos(logs: TreatmentProgressEntry[]): Map<string, TrackingPhoto[]> {
   const groups = new Map<string, TrackingPhoto[]>();
   for (const photo of buildTrackingPhotos(logs)) {
+    const list = groups.get(photo.conditionName) || [];
+    list.push(photo);
+    groups.set(photo.conditionName, list);
+  }
+  return groups;
+}
+
+async function sessionToken(force = false): Promise<string> {
+  const user = firebaseAuth.currentUser;
+  if (!user) throw new Error('Debes iniciar sesión.');
+  return user.getIdToken(force);
+}
+
+/**
+ * Fotos del sistema anterior (Cloud Run, colección treatmentPhotoPairs).
+ * Se piden con el token de la sesión; si el primero falla por token vencido se
+ * reintenta con uno renovado. Si el servidor viejo no responde, devuelve vacío:
+ * la pantalla sigue funcionando con las fotos nuevas.
+ */
+export async function fetchLegacyPairs(patientUserId: string): Promise<TreatmentPhotoPair[]> {
+  if (!patientUserId) return [];
+  const url = `/api/treatment-photos/pairs?patientUserId=${encodeURIComponent(patientUserId)}`;
+  try {
+    let res = await fetch(url, { headers: { Authorization: `Bearer ${await sessionToken(false)}` } });
+    if (res.status === 401) {
+      res = await fetch(url, { headers: { Authorization: `Bearer ${await sessionToken(true)}` } });
+    }
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => ({}))) as { data?: TreatmentPhotoPair[] };
+    return Array.isArray(payload?.data) ? payload.data : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Junta las fotos de los registros con las del sistema anterior, sin repetir mediaId. */
+export function mergeTrackingPhotos(
+  logs: TreatmentProgressEntry[],
+  legacyPairs: TreatmentPhotoPair[]
+): TrackingPhoto[] {
+  const photos = buildTrackingPhotos(logs);
+  const known = new Set(photos.map((p) => p.mediaId));
+  for (const pair of legacyPairs) {
+    const slots: TreatmentPhotoSlot[] = ['before', 'after'];
+    for (const slot of slots) {
+      const ref = slot === 'before' ? pair.before : pair.after;
+      if (!ref?.mediaId || known.has(ref.mediaId)) continue;
+      known.add(ref.mediaId);
+      photos.push({
+        key: `legacy:${pair.id}:${slot}`,
+        mediaId: ref.mediaId,
+        logId: null,
+        conditionName: String(pair.conditionName || 'Sin tratamiento'),
+        patientName: '',
+        date: String(ref.uploadedAt || pair.updatedAt || ''),
+        score: 0,
+        source: 'servidor',
+        legacy: { pairId: pair.id, slot },
+      });
+    }
+  }
+  return photos.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Igual que mergeTrackingPhotos pero ya agrupado por tratamiento. */
+export function groupPhotos(photos: TrackingPhoto[]): Map<string, TrackingPhoto[]> {
+  const groups = new Map<string, TrackingPhoto[]>();
+  for (const photo of photos) {
     const list = groups.get(photo.conditionName) || [];
     list.push(photo);
     groups.set(photo.conditionName, list);
@@ -98,11 +174,47 @@ function cleanForFileName(value: string): string {
     .slice(0, 60);
 }
 
+const legacyBlobCache = new Map<string, string>();
+
+async function loadLegacyPhoto(
+  pairId: string,
+  slot: TreatmentPhotoSlot,
+  mediaId: string
+): Promise<string> {
+  const cacheKey = `${pairId}:${slot}:${mediaId}`;
+  const cached = legacyBlobCache.get(cacheKey);
+  if (cached) return cached;
+  const url = `/api/treatment-photos/${encodeURIComponent(pairId)}/${slot}?v=${encodeURIComponent(mediaId)}`;
+  let res = await fetch(url, { headers: { Authorization: `Bearer ${await sessionToken(false)}` } });
+  if (res.status === 401) {
+    res = await fetch(url, { headers: { Authorization: `Bearer ${await sessionToken(true)}` } });
+  }
+  if (!res.ok) throw new Error('La foto ya no está disponible.');
+  const objectUrl = URL.createObjectURL(await res.blob());
+  legacyBlobCache.set(cacheKey, objectUrl);
+  return objectUrl;
+}
+
+/** Devuelve la imagen de una foto, venga de la app o del sistema anterior. */
+export async function loadPhotoUrl(photo: TrackingPhoto): Promise<string> {
+  try {
+    return await loadTrackingPhoto(photo.mediaId);
+  } catch (err) {
+    if (photo.legacy) {
+      return loadLegacyPhoto(photo.legacy.pairId, photo.legacy.slot, photo.mediaId);
+    }
+    throw err;
+  }
+}
+
 /**
  * Archiva una foto antigua en Google Drive (carpeta de fotos) y, solo si el archivo
  * se creó, la borra de la app. El registro de avance se conserva sin foto.
  */
 export async function archiveTrackingPhoto(photo: TrackingPhoto): Promise<void> {
+  if (photo.source !== 'app' || !photo.logId) {
+    throw new Error('Esta foto pertenece al sistema anterior y no se puede archivar desde aquí.');
+  }
   const dataUrl = await loadTrackingPhoto(photo.mediaId);
   const res = await apiRequest<{ config: SiteConfig }>('/api/config');
   const scriptUrl = validateDriveScriptUrl(String(res.config?.driveScriptUrl || ''));
@@ -131,5 +243,5 @@ export async function archiveTrackingPhoto(photo: TrackingPhoto): Promise<void> 
   // Ya está en Drive: se puede quitar de la app.
   await deleteDoc(doc(firestoreDb, 'treatmentMedia', photo.mediaId));
   dataUrlCache.delete(photo.mediaId);
-  await updateDoc(doc(firestoreDb, 'treatmentLogs', photo.logId), { photoMediaId: '' });
+  await updateDoc(doc(firestoreDb, 'treatmentLogs', String(photo.logId)), { photoMediaId: '' });
 }
