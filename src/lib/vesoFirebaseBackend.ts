@@ -1155,7 +1155,7 @@ export async function handleVesoApiRequest<T>(
       'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
       'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro',
       'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
-      'giftCardImageUrl', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl',
+      'giftCardImageUrl', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl', 'mascotImageUrl', 'doctorPhotoUrl',
     ]) {
       if (nextSite[strKey] === null || nextSite[strKey] === undefined) {
         nextSite[strKey] = '';
@@ -1184,6 +1184,8 @@ export async function handleVesoApiRequest<T>(
       ['collaboratorAppIconUrl', 900000, 'Icono app (Colaboradores)'],
       ['splashImageUrl', 900000, 'Pantalla inicial'],
       ['giftCardImageUrl', 900000, 'Imagen Gift Card'],
+      ['mascotImageUrl', 900000, 'Foto de la doctora (bienvenida)'],
+      ['doctorPhotoUrl', 900000, 'Foto de la doctora (ficha)'],
       ['scheduleDays', 400, 'Días de atención'],
       ['scheduleHours', 400, 'Horario'],
       ['scheduleNotes', 3000, 'Notas de horario'],
