@@ -66,6 +66,20 @@ export interface PaymentAccount {
   paymentLink?: string;
 }
 
+/** Punto 30: foto de antes y despues que Admin y Gerente publican en la Galeria VESO. */
+export interface GalleryItem {
+  id: string;
+  title: string;
+  service: string;
+  note?: string;
+  /** Referencia a la imagen (veso-media://public/<id>) o una URL directa. */
+  beforeUrl: string;
+  afterUrl: string;
+  createdAt: string;
+  createdByUserId?: string;
+  createdByName?: string;
+}
+
 export interface SiteConfig {
   appName: string;
   tagline: string;
@@ -124,6 +138,7 @@ export interface SiteConfig {
   driveScriptUrl?: string;
   /** Catalogo editable de condiciones de la piel (registro y ficha del paciente). */
   skinConditions?: string[];
+  gallery?: GalleryItem[];
   driveLastSyncAt?: string | null;
   driveLastSyncError?: string | null;
   driveFolderUrls?: Record<string, string>;
