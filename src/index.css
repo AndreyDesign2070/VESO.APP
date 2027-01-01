@@ -1,14 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --veso-purple: #412a56;
-  --veso-coral: #ffb5c0;
-  --veso-coral-deep: #e290a5;
+  /* Punto 39 del Word: blanco, beige claro, #3e2b56 y #f29499. */
+  --veso-purple: #3e2b56;
+  --veso-coral: #f29499;
+  --veso-coral-deep: #f29499;
   --veso-white: #ffffff;
+  --veso-beige: #f7f2e8;
   --veso-ink: #1d1822;
-  --veso-tint-purple: #f6f3f8;
-  --veso-tint-coral: #fff0f3;
-  --veso-border: #e5dce9;
+  --veso-tint-purple: #f4efe6;
+  --veso-tint-coral: #fdf1f1;
+  --veso-border: #e6dccb;
 }
 
 /* Punto 38 del Word: tipografias de la app.
@@ -26,7 +28,7 @@
 @layer base {
   html {
     font-family: 'Plus Jakarta Sans', 'Segoe UI', 'Segoe UI Symbol', system-ui, -apple-system, sans-serif;
-    background-color: var(--veso-white);
+    background-color: var(--veso-beige);
     color: var(--veso-ink);
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
