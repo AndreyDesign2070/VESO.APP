@@ -146,14 +146,16 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
   );
 
   const visibleLogs = useMemo(() => {
-    if (isPatient) return logs;
-    if (selectedPatientId) return logs.filter((l) => l.patientUserId === selectedPatientId);
-    return logs;
+    // Logros y feedback tienen su propia seccion: no son avances de tratamiento.
+    const base = logs.filter((l) => l.kind !== 'logro' && l.kind !== 'feedback');
+    if (isPatient) return base;
+    if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
+    return base;
   }, [isPatient, logs, selectedPatientId]);
 
   const avgScore = useMemo(() => {
-    // Los registros de puntos no son avances de tratamiento: no entran en el promedio.
-    const progressLogs = visibleLogs.filter((l) => l.kind !== 'puntos');
+    // Puntos, logros y feedback no son avances de tratamiento: no entran en el promedio.
+    const progressLogs = visibleLogs.filter((l) => !l.kind || l.kind === 'avance');
     if (progressLogs.length === 0) return 0;
     return progressLogs.reduce((acc, l) => acc + l.score, 0) / progressLogs.length;
   }, [visibleLogs]);
