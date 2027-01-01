@@ -6,6 +6,8 @@ import { specialtyDoctors } from '../lib/specialtyDoctors';
 interface DigitalCardPreviewProps {
   specialty: SpecialtyItem;
   appIconUrl: string;
+  /** Punto 42: diseno general de la tarjeta de presentacion, si la especialidad no tiene uno propio. */
+  defaultCardImageUrl?: string;
   onBookClick?: () => void;
   onUploadCardClick?: () => void;
   canUpload?: boolean;
@@ -13,17 +15,19 @@ interface DigitalCardPreviewProps {
 
 export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   specialty,
+  defaultCardImageUrl,
   onBookClick,
   onUploadCardClick,
   canUpload = false,
 }) => {
+  const cardImage = specialty.cardImageUrl || defaultCardImageUrl || '';
   const [sharing, setSharing] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [specialty.cardImageUrl]);
+  }, [specialty.cardImageUrl, defaultCardImageUrl]);
 
   // Punto 11 del Word: hasta 3 doctores por especialidad.
   const doctors = specialtyDoctors(specialty);
@@ -31,11 +35,11 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
   const shareText = `Tarjeta digital de ${doctorLabel} · ${specialty.name} — VESO Dermatología Integral`;
 
   const handleShareCardImage = async () => {
-    if (!specialty.cardImageUrl || sharing) return;
+    if (!cardImage || sharing) return;
     setSharing(true);
     setShareNote(null);
     try {
-      const response = await fetch(specialty.cardImageUrl);
+      const response = await fetch(cardImage);
       if (!response.ok) throw new Error('No se pudo cargar la imagen.');
       const blob = await response.blob();
       const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
@@ -81,7 +85,7 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
     }
   };
 
-  if (!specialty.cardImageUrl) {
+  if (!cardImage) {
     return (
       <div className="veso-fade-in">
         <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#ffb5c0] bg-[#fff0f3] px-6 py-12 text-center">
@@ -124,7 +128,7 @@ export const DigitalCardPreview: React.FC<DigitalCardPreviewProps> = ({
           </div>
         ) : (
           <img
-            src={specialty.cardImageUrl}
+            src={cardImage}
             alt={`Tarjeta digital de ${doctorLabel}`}
             className="w-full max-h-[65vh] object-contain bg-[#fff0f3]"
             referrerPolicy="no-referrer"
