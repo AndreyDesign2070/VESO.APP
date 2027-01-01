@@ -359,8 +359,12 @@ export interface NotificationItem {
 
 export interface TreatmentProgressEntry {
   id: string;
-  /** 'puntos' = registro corto de puntos ganados en un colaborador (punto 7 del Word). */
-  kind?: 'avance' | 'puntos';
+  /**
+   * 'puntos' = registro corto de puntos ganados en un colaborador (punto 7 del Word).
+   * 'logro' = logro de paciente (punto 8) y 'feedback' = como se sintio (punto 9):
+   * viven aqui porque las reglas del proyecto no permiten colecciones nuevas.
+   */
+  kind?: 'avance' | 'puntos' | 'logro' | 'feedback';
   patientUserId: string;
   patientName: string;
   conditionName: string;
