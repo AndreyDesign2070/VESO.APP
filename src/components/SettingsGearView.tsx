@@ -2054,6 +2054,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-[#412a56]">Imagen única de Gift Card VESO</h4>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#1d1822]/50">1150 x 435 px · 2.6:1</p>
                 <p className="text-xs text-[#1d1822]/70">
                   Se aplica a todas las Gift Cards de la app y se guarda automáticamente en <strong>TARJETAS / GIFT CARD</strong>.
                 </p>
