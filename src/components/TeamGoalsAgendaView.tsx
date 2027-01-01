@@ -35,6 +35,17 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     [staffUsers]
   );
 
+  // Contador aparte de tareas no completadas (punto 33): el boton marca la tarea con su X en
+  // rojo y aqui se cuenta aparte de las completadas.
+  const notCompletedCount = useMemo(
+    () => goals.filter((g) => Boolean(g.notCompletedAt) && g.status !== 'confirmado').length,
+    [goals]
+  );
+  const completedCount = useMemo(
+    () => goals.filter((g) => g.status === 'confirmado').length,
+    [goals]
+  );
+
   const [goalTitle, setGoalTitle] = useState('');
   const [goalDesc, setGoalDesc] = useState('');
   const [goalAssignee, setGoalAssignee] = useState(assignableStaff[0]?.id || '');
@@ -346,6 +357,19 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
               )}
             </div>
           </form>
+        )}
+
+        {goals.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#fff0f3] px-3 py-1.5 text-xs font-bold text-[#c2415b]">
+              <X className="h-3.5 w-3.5" strokeWidth={3} />
+              No completadas: {notCompletedCount}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#f6f3f8] px-3 py-1.5 text-xs font-bold text-[#412a56]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Completadas: {completedCount}
+            </span>
+          </div>
         )}
 
         <div className="divide-y divide-[#e5dce9]">
