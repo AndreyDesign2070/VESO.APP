@@ -297,7 +297,7 @@ export const StatsAdminView: React.FC<StatsAdminViewProps> = ({
             {/* Punto 34 del Word: beneficio por colaborador */}
             <div className="rounded-3xl border border-[#e5dce9] bg-white p-5">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[#412a56]">
-                <QrCode className="h-4 w-4 text-[#f29499]" />
+                <QrCode className="h-4 w-4 text-[#e290a5]" />
                 Beneficio por colaborador
               </h3>
               <p className="mt-1 text-xs text-[#1d1822]/70">
