@@ -42,6 +42,9 @@ interface ReservationsUnifiedViewProps {
   allUsers: PublicUser[];
   onRefreshData: () => void;
   slotTick?: number;
+  /** Punto 23: abrir la vista directamente en una pestaña y con un paciente elegido. */
+  initialTab?: StaffTab;
+  initialPatientId?: string;
 }
 
 type StaffTab = 'reservaciones' | 'servicios' | 'agendar' | 'bloqueos';
@@ -145,6 +148,8 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   allUsers,
   onRefreshData,
   slotTick,
+  initialTab,
+  initialPatientId,
 }) => {
   const isAdminOrSuper = user.role === 'superadmin' || user.role === 'admin';
   const isOperational = ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role);
@@ -237,6 +242,20 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
   // ---------- ESTADO STAFF TAB 3: AGENDAR ----------
   const [agPatientQuery, setAgPatientQuery] = useState('');
   const [agSelectedPatient, setAgSelectedPatient] = useState<PublicUser | null>(null);
+
+  // Punto 23: si se entra desde la ficha del paciente, abrir la pestaña y el paciente.
+  useEffect(() => {
+    if (initialTab) setStaffTab(initialTab);
+    if (initialPatientId) {
+      const found = allUsers.find((u) => u.id === initialPatientId) || null;
+      if (found) {
+        setAgGuestMode(false);
+        setAgSelectedPatient(found);
+      }
+    }
+    // Solo al entrar con datos desde la ficha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPatientId, initialTab]);
   const [agGuestMode, setAgGuestMode] = useState(false);
   const [agGuestName, setAgGuestName] = useState('');
   const [agGuestCedula, setAgGuestCedula] = useState('');
