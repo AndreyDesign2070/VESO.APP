@@ -803,7 +803,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const renderGiftCardDetail = (card: GiftCardRecord) => {
     const owner = userById.get(card.ownerUserId);
     const cedula = owner?.nationalId || owner?.formResponses?.cedula || '';
-    const cardImage = card.imageUrl || config.giftCardImageUrl;
+    // Punto 42: el diseno propio de la VESO Wallet manda; la gift card conserva el suyo.
+    const cardImage =
+      card.imageUrl ||
+      (card.cardType === 'regalo_temporal'
+        ? config.giftCardImageUrl
+        : config.walletCardImageUrl || config.giftCardImageUrl);
 
     return (
       <div key={card.id} className="overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white shadow-sm veso-bento-card">
@@ -1105,8 +1110,18 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
             const cardClass = `rounded-3xl border p-4 veso-bento-card ${
               dark ? 'border-[#412a56] bg-[#412a56] text-white veso-mesh-card' : 'border-[#ffb5c0] bg-[#fff0f3] text-[#412a56]'
             }`;
+            // Punto 42: diseno propio del plan, si se subio en Configuracion.
+            const planImage = [config.planEssentialImageUrl, config.planGoldImageUrl, config.planBlackImageUrl][idx] || '';
             const body = (
               <>
+                {planImage && (
+                  <img
+                    src={planImage}
+                    alt={`Diseno ${tier.name}`}
+                    className="mb-2 h-24 w-full rounded-2xl object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
                 <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
                   Plan VIP
                 </p>
