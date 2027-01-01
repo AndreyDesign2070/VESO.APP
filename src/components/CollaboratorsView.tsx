@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget } from '../lib/api';
 import { trimLogoFile } from './SmartLogo';
+import { driveFileToImageUrl } from '../lib/vesoDriveClient';
 import type { CollaboratorPartner, PublicUser } from '../lib/types';
 
 const categoryIcon = (category?: string) => {
@@ -58,6 +59,9 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
   const [category, setCategory] = useState('');
   const [benefitsText, setBenefitsText] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  // Borrado con confirmacion que nombra al aliado: evita borrar la tarjeta equivocada.
+  const [pendingDelete, setPendingDelete] = useState<CollaboratorPartner | null>(null);
+  const [driveLogoLink, setDriveLogoLink] = useState('');
   const [logoDims, setLogoDims] = useState('');
   const [defaultPoints, setDefaultPoints] = useState(10);
   const [accessCode, setAccessCode] = useState('');
@@ -204,8 +208,15 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
     }
   };
 
-  const handleDelete = async (c: CollaboratorPartner) => {
+  const handleDelete = (c: CollaboratorPartner) => {
     if (busy) return;
+    setFeedback(null);
+    setPendingDelete(c);
+  };
+
+  const confirmDelete = async () => {
+    const c = pendingDelete;
+    if (!c || busy) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -213,6 +224,7 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
       clearETagCache('/api/public/bootstrap');
       onRefresh();
       setFeedback({ ok: true, text: `Colaborador "${c.name}" eliminado.` });
+      setPendingDelete(null);
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo eliminar.' });
     } finally {
@@ -613,6 +625,35 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
                     }}
                   />
                 </label>
+                <div className="mt-2 flex gap-1.5">
+                  <input
+                    value={driveLogoLink}
+                    onChange={(e) => setDriveLogoLink(e.target.value)}
+                    placeholder="O pega el enlace del logo en Drive"
+                    className="min-w-0 flex-1 rounded-xl border border-[#e5dce9] px-2 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const raw = driveLogoLink.trim();
+                      const byPath = raw.match(/\/d\/([A-Za-z0-9_-]{10,})/);
+                      const byQuery = raw.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+                      const fileId = byPath ? byPath[1] : byQuery ? byQuery[1] : '';
+                      if (!fileId) {
+                        setFeedback({ ok: false, text: 'Ese enlace no parece de un archivo de Drive.' });
+                        return;
+                      }
+                      const url = driveFileToImageUrl(fileId);
+                      setEditing((prev) => (prev ? { ...prev, logoUrl: url } : null));
+                      setEditLogoDims('Logo tomado de Drive');
+                      setDriveLogoLink('');
+                      setFeedback({ ok: true, text: 'Logo enlazado desde Drive. Guarda para aplicarlo.' });
+                    }}
+                    className="shrink-0 rounded-xl bg-[#412a56] px-2.5 text-[11px] font-semibold text-white"
+                  >
+                    Usar
+                  </button>
+                </div>
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -653,6 +694,46 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Confirmacion de borrado: el nombre del aliado va dentro del aviso y del boton,
+          para que nadie borre una tarjeta distinta a la que tiene en mente. */}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1d1822]/60 p-4 sm:items-center" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#fff0f3] text-[#c2415b]">
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#412a56]">Eliminar colaborador</h3>
+                <p className="mt-1 text-sm text-[#1d1822]/80">
+                  Vas a eliminar <strong>{pendingDelete.name}</strong>
+                  {pendingDelete.category ? ` (${pendingDelete.category})` : ''}. Se borra tambien su clave del
+                  escaner y no se puede deshacer.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                disabled={busy}
+                className="flex-1 min-h-[44px] rounded-xl border border-[#e5dce9] text-sm font-semibold text-[#412a56] cursor-pointer disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDelete()}
+                disabled={busy}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#c2415b] text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Eliminando…' : `Si, eliminar ${pendingDelete.name}`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
