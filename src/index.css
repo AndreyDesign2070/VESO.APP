@@ -68,8 +68,16 @@
 /* El texto general tambien se sirve desde la app: Plus Jakarta Sans local, sin Google Fonts. */
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/plusjakarta-var.woff2') format('woff2');
-  font-weight: 400 700;
+  src: url('/fonts/plusjakarta-400.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plusjakarta-600.woff2') format('woff2');
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
