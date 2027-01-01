@@ -54,6 +54,7 @@ import { showSystemNotification } from './lib/sound';
 import { syncPushSubscriptionSilently } from './lib/push';
 import { initDiag } from './lib/diag';
 import { SplashScreen } from './components/SplashScreen';
+import { SocialLinksButtons, SocialLinksEditor } from './components/SocialLinks';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
 import { PlanPaymentReminderModal } from './components/PlanPaymentReminderModal';
@@ -769,6 +770,7 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <SocialLinksButtons config={config} className="border-t border-[#e5dce9] px-4 py-3" />
         <div className="border-t border-[#e5dce9] p-4">
           {user ? (
             <div className="space-y-2">
@@ -862,6 +864,7 @@ export default function App() {
                 </button>
               ))}
             </nav>
+            <SocialLinksButtons config={config} className="border-t border-[#e5dce9] pt-3" />
             <div className="space-y-2 border-t border-[#e5dce9] pt-3">
               <div className="flex items-center gap-2.5 px-1">
                 <label
@@ -1588,13 +1591,16 @@ export default function App() {
               )}
 
               {activeTab === 'metas' && user && isStaff && (
-                <TeamGoalsAgendaView
-                  user={user}
-                  goals={goals}
-                  agenda={staffAgenda}
-                  staffUsers={staffList}
-                  onRefresh={() => loadProtectedData(user)}
-                />
+                <div className="space-y-5">
+                  <TeamGoalsAgendaView
+                    user={user}
+                    goals={goals}
+                    agenda={staffAgenda}
+                    staffUsers={staffList}
+                    onRefresh={() => loadProtectedData(user)}
+                  />
+                  <SocialLinksEditor config={config} />
+                </div>
               )}
 
               {activeTab === 'estadisticas' && user && isManager && (
