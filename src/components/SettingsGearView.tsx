@@ -2097,6 +2097,74 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             )}
           </div>
 
+          {/* Punto 42: disenos de las tarjetas y de los planes. Cada uno se sube aqui y se
+              usa como fondo del componente que corresponde; si esta vacio se ve el diseno actual. */}
+          <div className="space-y-3 border-t border-[#e5dce9] pt-4">
+            <div>
+              <h4 className="text-sm font-bold text-[#412a56]">Disenos de tarjetas y planes</h4>
+              <p className="text-xs text-[#1d1822]/70">
+                VESO Wallet, tarjeta de presentacion de especialidad y los planes Essential, Gold y Black. Si un diseno
+                esta vacio, se sigue viendo el que trae la app.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {([
+                { key: 'walletCardImageUrl', label: 'VESO Wallet', file: 'VESO_Wallet' },
+                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad' },
+                { key: 'planEssentialImageUrl', label: 'Plan Essential', file: 'Plan_Essential' },
+                { key: 'planGoldImageUrl', label: 'Plan Gold', file: 'Plan_Gold' },
+                { key: 'planBlackImageUrl', label: 'Plan Black', file: 'Plan_Black' },
+              ] as Array<{ key: 'walletCardImageUrl' | 'specialtyCardImageUrl' | 'planEssentialImageUrl' | 'planGoldImageUrl' | 'planBlackImageUrl'; label: string; file: string }>).map((slot) => {
+                const current = String(draft[slot.key] || '');
+                return (
+                  <div key={slot.key} className="rounded-2xl border border-[#e5dce9] bg-[#f6f3f8] p-3">
+                    <p className="text-xs font-bold text-[#412a56]">{slot.label}</p>
+                    {current ? (
+                      <img
+                        src={current}
+                        alt={slot.label}
+                        className="mt-2 h-24 w-full rounded-xl border border-[#e5dce9] object-cover"
+                      />
+                    ) : (
+                      <div className="mt-2 flex h-24 w-full items-center justify-center rounded-xl border border-dashed border-[#cbbfd4] text-[11px] text-[#1d1822]/50">
+                        Sin diseno
+                      </div>
+                    )}
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-xl bg-[#412a56] px-2.5 text-[11px] font-semibold text-white">
+                        <Upload className="h-3 w-3 text-[#e290a5]" />
+                        {current ? 'Cambiar' : 'Subir'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) =>
+                            handleImageUpload(
+                              e.target.files?.[0],
+                              'giftcard',
+                              (url) => saveConfig({ [slot.key]: url } as Partial<typeof draft>),
+                              slot.file,
+                              'giftcard'
+                            )
+                          }
+                        />
+                      </label>
+                      {current && (
+                        <button
+                          type="button"
+                          onClick={() => saveConfig({ [slot.key]: '' } as Partial<typeof draft>)}
+                          className="min-h-[34px] rounded-xl border border-[#e5dce9] px-2.5 text-[11px] font-semibold text-[#412a56] cursor-pointer"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Biblioteca MULTIMEDIA (FOTOS, VIDEOS, DOCUMENTOS, ENLACES) */}
           <div className="space-y-4 border-t border-[#e5dce9] pt-4">
             <h4 className="text-sm font-bold text-[#412a56]">Subir a carpeta MULTIMEDIA en Drive</h4>
