@@ -26,6 +26,7 @@ export interface PlanRecord {
   confirmedAt: string | null;
   paymentBank?: string;
   paymentReceipt?: string;
+  paymentOrderName?: string;
   paymentNote?: string;
   deletedAt?: string | null;
 }
