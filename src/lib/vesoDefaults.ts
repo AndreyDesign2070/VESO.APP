@@ -45,9 +45,9 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
       'Autorizo a VESO Dermatología Integral a tratar mis datos personales y de salud de forma confidencial.',
     vipMonthlyPrice: 0,
     vipTiers: [
-      { id: 'tier_aura', name: 'AURA', monthlyPrice: 0 },
-      { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0 },
-      { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0 },
+      { id: 'tier_aura', name: 'AURA', monthlyPrice: 0, walletCreditUsd: 0, points: 0 },
+      { id: 'tier_dermalux', name: 'DERMALUX', monthlyPrice: 0, walletCreditUsd: 0, points: 0 },
+      { id: 'tier_elixir', name: 'ELIXIR', monthlyPrice: 0, walletCreditUsd: 0, points: 0 },
     ],
     vipBenefitsSummary: [],
     giftCardImageUrl: '',
