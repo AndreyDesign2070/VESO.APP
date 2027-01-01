@@ -2285,6 +2285,46 @@ export async function handleVesoApiRequest<T>(
     return { card } as T;
   }
 
+  // Pedido de main: borrar una tarjeta VESO de verdad (Admin y Gerente), con el saldo y el historial.
+  // Las reglas solo dejan borrar a Admin/SuperAdmin, asi que a Gerente se le avisa con un mensaje claro.
+  if (pathname.startsWith('/api/gift-cards/') && method === 'DELETE') {
+    const me = await getCurrentProfile();
+    if (!me) throw new Error('Inicia sesión.');
+    if (!['superadmin', 'admin', 'gerente'].includes(me.role)) {
+      throw new Error('Solo Admin y Gerente pueden borrar tarjetas.');
+    }
+    const cardId = pathname.split('/')[3];
+    const ref = doc(firestoreDb, 'giftCards', cardId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Esa tarjeta ya no existe.');
+    const card = snap.data() as GiftCardRecord;
+    try {
+      await deleteDoc(ref);
+    } catch {
+      throw new Error(
+        'Solo un Administrador puede borrar tarjetas. Para que Gerente tambien pueda, falta publicar el cambio de reglas.'
+      );
+    }
+    if (card.ownerUserId) {
+      const rest = await getDocs(
+        query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', card.ownerUserId), limit(10))
+      ).catch(() => null);
+      const stillVip = rest?.docs.some((d) => {
+        const g = d.data() as GiftCardRecord;
+        return !g.deletedAt && g.cardType === 'vip';
+      });
+      if (rest && !stillVip) {
+        await updateDoc(doc(firestoreDb, 'users', card.ownerUserId), { isVip: false, updatedAt: nowIso() }).catch(
+          () => undefined
+        );
+      }
+    }
+    await logAudit(me, 'tarjeta_borrada', 'giftCard', cardId, `Borro la tarjeta ${card.code} de ${card.ownerName}`).catch(
+      () => undefined
+    );
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/gift-cards/') && pathname.endsWith('/mutate') && method === 'POST') {
     const me = await getCurrentProfile();
     if (!me) throw new Error('Inicia sesión.');
