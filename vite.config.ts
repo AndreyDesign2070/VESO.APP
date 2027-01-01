@@ -4,6 +4,26 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// Punto 38 del Word: las tipografias se sirven desde la propia app.
+// Los .woff2 viven en assets/fuentes/fuentes.json en base64 porque el repo se edita
+// desde el editor web de GitHub, que no acepta archivos binarios. Este paso los
+// decodifica a public/fonts en cada build. Cuando se puedan subir binarios (o haya
+// un token), basta con dejar los .woff2 en public/fonts y borrar este bloque y el json.
+const FUENTES_DIR = path.resolve(process.cwd(), 'public/fonts');
+const FUENTES_JSON = path.resolve(process.cwd(), 'assets/fuentes/fuentes.json');
+try {
+  if (fs.existsSync(FUENTES_JSON)) {
+    const mapa = JSON.parse(fs.readFileSync(FUENTES_JSON, 'utf8')) as Record<string, string>;
+    fs.mkdirSync(FUENTES_DIR, { recursive: true });
+    for (const [nombre, b64] of Object.entries(mapa)) {
+      fs.writeFileSync(path.join(FUENTES_DIR, nombre), Buffer.from(b64, 'base64'));
+    }
+    console.log('[fuentes] ' + Object.keys(mapa).length + ' tipografias listas en public/fonts');
+  }
+} catch (err) {
+  console.warn('[fuentes] no se pudieron preparar las tipografias:', err);
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
