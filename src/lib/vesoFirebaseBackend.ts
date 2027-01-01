@@ -3234,11 +3234,12 @@ export async function handleVesoApiRequest<T>(
         patientName: String(r.patientName || ''),
         title: String(r.title || ''),
         note: String(r.notes || ''),
-        date: String(r.recordedAt || r.recordedDate || ''),
+        date: String(r.recordedDate || ''),
+        at: String(r.recordedAt || ''),
         createdByName: String(r.recordedByName || ''),
         source: String(r.source || 'manual'),
       }))
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort((a, b) => b.at.localeCompare(a.at));
     return { items } as T;
   }
 
