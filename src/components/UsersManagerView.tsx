@@ -309,9 +309,36 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
     }
   };
 
+  // Desactivar: la cuenta deja de entrar pero se puede restaurar.
   const handleDeactivate = async (u: PublicUser) => {
     if (isSuperAdminAccount(u)) {
-      const msg = 'No se puede eliminar cuenta de SuperAdmin.';
+      const msg = 'No se puede desactivar la cuenta de SuperAdmin.';
+      setFeedback({ ok: false, text: msg });
+      setProtectedAlert(msg);
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/users/${u.id}?soft=1`, { method: 'DELETE' });
+      clearETagCache('/api/users');
+      onRefresh();
+      setFeedback({ ok: true, text: `${u.fullName} fue desactivado (puedes restaurarlo).` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo desactivar.';
+      setFeedback({ ok: false, text: msg });
+      if (msg.toLowerCase().includes('superadmin')) {
+        setProtectedAlert(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Eliminar de verdad: borra la cuenta con su plan, reservas, registros y tarjetas.
+  const handleDeleteUser = async (u: PublicUser) => {
+    if (isSuperAdminAccount(u)) {
+      const msg = 'No se puede eliminar la cuenta de SuperAdmin.';
       setFeedback({ ok: false, text: msg });
       setProtectedAlert(msg);
       return;
@@ -1437,7 +1464,7 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                 onClick={async () => {
                   const target = deleteTarget;
                   setDeleteTarget(null);
-                  await handleDelete(target);
+                  await handleDeleteUser(target);
                 }}
                 className="w-full min-h-[44px] rounded-xl bg-[#c0243f] text-sm font-bold text-white disabled:opacity-60 cursor-pointer"
               >
