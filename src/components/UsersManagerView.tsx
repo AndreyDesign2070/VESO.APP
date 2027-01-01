@@ -1047,7 +1047,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
               >
                 <option value="paciente">Paciente</option>
                 <option value="empleado">Empleado</option>
-                <option value="colaborador">Colaborador</option>
+                {/* Punto 3 del Word: los colaboradores no se registran como usuarios.
+                    Se administran en Colaboradores, con su clave de acceso. */}
                 <option value="gerente">Gerente</option>
                 <option value="admin">Admin</option>
                 {isSuperAdminAccount(editing) && <option value="superadmin">SuperAdmin</option>}
