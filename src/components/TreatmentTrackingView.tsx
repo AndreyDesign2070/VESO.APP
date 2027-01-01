@@ -206,15 +206,9 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       });
       clearETagCache('/api/treatment-logs');
       onRefresh();
-      setFeedback({
-        ok: true,
-        text: `Foto marcada como ${label === 'mejor' ? 'mejor' : 'peor'} resultado.`,
-      });
+      setFeedback(`Foto marcada como ${label === 'mejor' ? 'mejor' : 'peor'} resultado.`);
     } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.',
-      });
+      setFeedback(err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.');
     } finally {
       setLabelBusy(null);
     }
