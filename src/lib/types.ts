@@ -268,6 +268,8 @@ export interface GiftCardRecord {
   issuedByUserId: string;
   issuedByName: string;
   cardType: 'vip' | 'regalo_temporal';
+  /** Punto 37: VESO Wallet Familiar del personal de la empresa (mismo comportamiento, beneficios aparte). */
+  familiar?: boolean;
   status: 'activa' | 'desactivada' | 'anulada' | 'vencida';
   balanceUsd: number;
   points: number;
@@ -294,7 +296,9 @@ export interface GiftCardRequest {
   resolvedByUserId: string | null;
   resolvedByName: string | null;
   note: string;
-  requestType?: 'nueva' | 'recarga' | 'regalo';
+  requestType?: 'nueva' | 'recarga' | 'regalo' | 'familiar';
+  /** Punto 37: la solicitud es para una VESO Wallet Familiar. */
+  familiar?: boolean;
   targetUserId?: string | null;
   targetName?: string;
   giftCardId?: string | null;
