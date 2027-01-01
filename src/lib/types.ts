@@ -133,6 +133,9 @@ export interface SiteConfig {
   planEssentialImageUrl?: string;
   planGoldImageUrl?: string;
   planBlackImageUrl?: string;
+  /** Punto 41: foto de la doctora recortada para la mascota de bienvenida y para su ficha. */
+  mascotImageUrl?: string;
+  doctorPhotoUrl?: string;
   driveRootFolderId?: string | null;
   driveUsersFolderId?: string | null;
   drivePatientsPhotosFolderId?: string | null;
