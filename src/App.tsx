@@ -1157,8 +1157,8 @@ export default function App() {
 
                   {/* Punto 41 del Word: la doctora recortada, sin recuadro, sobre el fondo de la pagina */}
                   {config.doctorPhotoUrl ? (
-                    <section className="mt-2 flex flex-col-reverse items-center gap-3 sm:flex-row sm:items-end sm:gap-6">
-                      <div className="w-full pb-3 sm:flex-1 sm:pb-6">
+                    <section className="mt-2 flex flex-col-reverse items-center gap-3 sm:flex-row sm:items-center sm:gap-8">
+                      <div className="w-full sm:flex-1">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">
                           Conoce a tu doctora
                         </p>
@@ -1186,7 +1186,7 @@ export default function App() {
                       <img
                         src={config.doctorPhotoUrl}
                         alt="Dra. Verónica Solís Bowen"
-                        className="pointer-events-none h-56 w-auto max-w-[70%] shrink-0 object-contain object-bottom drop-shadow-sm sm:h-80 sm:max-w-[42%]"
+                        className="pointer-events-none h-56 w-auto max-w-[70%] shrink-0 object-contain object-bottom drop-shadow-sm sm:h-64 sm:max-w-[38%]"
                       />
                     </section>
                   ) : null}
