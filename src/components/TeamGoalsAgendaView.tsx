@@ -28,6 +28,8 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
   onRefresh,
 }) => {
   const isManager = ['superadmin', 'admin', 'gerente'].includes(user.role);
+  // Pedido de gerencia: una meta equivocada tambien se puede borrar (solo Admin y Gerente).
+  const [goalToDelete, setGoalToDelete] = useState<GoalChecklistItem | null>(null);
 
   // Excluir estrictamente pacientes y superadmin de los desplegables de metas y agenda personal
   const assignableStaff = useMemo(
@@ -173,6 +175,22 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
     await apiRequest(`/api/goals/${id}/notcomplete`, { method: 'POST' });
     clearETagCache('/api/goals');
     onRefresh();
+  };
+
+  // Pedido de gerencia: borrar una meta equivocada del checklist.
+  const handleDeleteGoal = async (id: string) => {
+    setBusy(true);
+    try {
+      await apiRequest(`/api/goals/${id}`, { method: 'DELETE' });
+      clearETagCache('/api/goals');
+      setFeedback({ ok: true, text: 'Meta eliminada del checklist.' });
+      setGoalToDelete(null);
+      onRefresh();
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo borrar la meta.' });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const resetAgendaForm = () => {
@@ -454,6 +472,15 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                       <Pencil className="h-3.5 w-3.5" />
                       Editar
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setGoalToDelete(g)}
+                      aria-label="Borrar meta"
+                      title="Borrar meta"
+                      className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-red-300 bg-white px-3 text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 )}
               </div>
@@ -461,6 +488,33 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
           )}
         </div>
       </div>
+
+      {goalToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1d1822]/50 p-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#e5dce9] bg-white p-5 veso-fade-in">
+            <h3 className="text-base font-bold text-[#412a56]">¿Borrar esta meta?</h3>
+            <p className="mt-1 text-sm font-semibold text-[#1d1822]/80">{goalToDelete.title}</p>
+            <p className="mt-2 text-xs text-[#1d1822]/60">Se quita del checklist de {goalToDelete.assignedName}. Esta accion no se puede deshacer.</p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setGoalToDelete(null)}
+                className="min-h-[40px] rounded-xl border border-[#e5dce9] bg-white px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => goalToDelete && void handleDeleteGoal(goalToDelete.id)}
+                disabled={busy}
+                className="min-h-[40px] rounded-xl bg-[#c0243f] px-4 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+              >
+                Borrar meta
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Agenda del personal */}
       <div className="rounded-3xl border border-[#e5dce9] bg-white p-5 space-y-4">
