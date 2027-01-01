@@ -1173,7 +1173,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       blocked
                         ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
                         : busy
-                          ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                          ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
                           : active
                             ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
                             : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
@@ -2172,7 +2172,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       blocked
                         ? 'border-dashed border-[#c9b8d4] bg-[#efe9f3] text-[#412a56]/70 cursor-not-allowed'
                         : busy
-                          ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                          ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
                           : active
                             ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
                             : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
@@ -2559,7 +2559,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                         yaBloqueada
                           ? 'border-[#412a56] bg-[#412a56] text-[#ffb5c0] cursor-pointer'
                           : reservada
-                            ? 'border-dashed border-[#e290a5]/50 bg-[#fff0f3]/50 text-[#412a56]/40 opacity-35 cursor-not-allowed'
+                            ? 'border-dashed border-[#e2b3c0] bg-[#fdf4f6] text-[#412a56]/65 cursor-not-allowed'
                             : sel
                               ? 'border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer'
                               : 'border-[#e5dce9] bg-white text-[#412a56] hover:border-[#e290a5] cursor-pointer'
