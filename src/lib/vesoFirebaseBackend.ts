@@ -826,6 +826,11 @@ export async function handleVesoApiRequest<T>(
     try {
       const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
       const profile = await loadOrCreateUserProfile(cred.user, { username });
+      if ((profile as PublicUser & { purged?: boolean }).purged || profile.deletedAt) {
+        await signOut(firebaseAuth).catch(() => undefined);
+        cachedUserProfile = null;
+        throw new Error('Esta cuenta fue eliminada. Escríbenos por WhatsApp si necesitas ayuda.');
+      }
       if (profile.mustChangePassword && profile.tempPasswordExpiresAt) {
         const expMs = Date.parse(profile.tempPasswordExpiresAt);
         if (Number.isFinite(expMs) && Date.now() > expMs) {
@@ -2003,7 +2008,12 @@ export async function handleVesoApiRequest<T>(
 
   if (pathname.startsWith('/api/users/') && pathname.endsWith('/restore') && method === 'POST') {
     const id = pathname.split('/')[3];
-    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: null, isActive: true, updatedAt: nowIso() });
+    await updateDoc(doc(firestoreDb, 'users', id), {
+      deletedAt: null,
+      isActive: true,
+      purged: false,
+      updatedAt: nowIso(),
+    });
     return { ok: true } as T;
   }
 
@@ -2125,10 +2135,65 @@ export async function handleVesoApiRequest<T>(
   }
 
   if (pathname.startsWith('/api/users/') && method === 'DELETE') {
+    // Borrado de usuario: la cuenta deja de poder entrar y se van con ella su plan,
+    // sus reservas, sus registros de tratamiento y sus tarjetas VESO.
+    const me = await getCurrentProfile();
+    if (!me || !isManagerRole(me.role)) throw new Error('Permiso denegado.');
     const id = pathname.split('/')[3];
     if (id === 'usr_superadmin_andrey') throw new Error('El SuperAdmin principal está protegido.');
-    await updateDoc(doc(firestoreDb, 'users', id), { deletedAt: nowIso(), isActive: false, updatedAt: nowIso() });
-    return { ok: true } as T;
+    if (id === me.id) throw new Error('No puedes eliminar tu propia cuenta desde aquí.');
+    const targetRef = doc(firestoreDb, 'users', id);
+    const targetSnap = await getDoc(targetRef);
+    if (!targetSnap.exists()) return { ok: true, alreadyGone: true, hard: true } as T;
+    const target = targetSnap.data() as PublicUser;
+    if (target.role === 'superadmin' || (target.username || '').trim().toUpperCase() === 'ANDREY') {
+      throw new Error('La cuenta de SuperAdmin está protegida.');
+    }
+
+    const removed = { plans: 0, bookings: 0, logs: 0, cards: 0 };
+    const wipe = async (
+      collectionName: 'planRegistry' | 'bookings' | 'treatmentLogs' | 'giftCards',
+      field: 'userId' | 'patientUserId' | 'ownerUserId',
+      key: keyof typeof removed
+    ) => {
+      try {
+        const snap = await getDocs(query(collection(firestoreDb, collectionName), where(field, '==', id), limit(100)));
+        for (const d of snap.docs) {
+          try {
+            await deleteDoc(d.ref);
+            removed[key] += 1;
+          } catch {
+            // Si la regla no deja borrar ese documento (por ejemplo un Gerente), se sigue con el resto.
+          }
+        }
+      } catch {
+        // Sin permiso para listar esa colección: se omite.
+      }
+    };
+    await wipe('planRegistry', 'userId', 'plans');
+    await wipe('bookings', 'patientUserId', 'bookings');
+    await wipe('treatmentLogs', 'patientUserId', 'logs');
+    await wipe('giftCards', 'ownerUserId', 'cards');
+
+    // La cuenta queda marcada como eliminada y SIN datos personales: no puede volver a entrar
+    // y si alguien intenta registrarse otra vez con ese usuario, el login lo rechaza.
+    await updateDoc(targetRef, {
+      deletedAt: nowIso(),
+      isActive: false,
+      purged: true,
+      fullName: 'Cuenta eliminada',
+      phone: '',
+      email: '',
+      nationalId: '',
+      avatarUrl: '',
+      formResponses: {},
+      diseases: [],
+      points: 0,
+      isVip: false,
+      updatedAt: nowIso(),
+    });
+    await logAudit(me, 'usuario_eliminado', 'user', id, `Cuenta eliminada con sus registros: @${target.username}`).catch(() => undefined);
+    return { ok: true, hard: true, removed } as T;
   }
 
   // ---------- 8. GIFT CARDS & REQUESTS ----------
