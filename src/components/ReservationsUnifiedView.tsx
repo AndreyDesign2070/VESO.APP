@@ -1074,7 +1074,7 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
               <Clock className="h-4 w-4 text-[#e290a5]" />
               Horas para {patDate}
               <span className="ml-auto text-[11px] font-medium text-[#1d1822]/55">
-                Transparente = no disponible
+                En gris = no disponible
               </span>
             </p>
             <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
