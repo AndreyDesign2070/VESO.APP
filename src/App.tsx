@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Menu,
   X,
   Settings,
@@ -12,7 +11,6 @@ import {
   BarChart3,
   HeartPulse,
   CheckSquare,
-  MessageSquare,
   Info,
   Phone,
   Wallet,
@@ -32,7 +30,6 @@ import {
   Share2,
   Handshake,
   ShieldCheck,
-  Images,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiRequest, clearETagCache, setAuthToken, uploadMediaFile } from './lib/api';
@@ -55,9 +52,6 @@ import { showSystemNotification } from './lib/sound';
 import { syncPushSubscriptionSilently } from './lib/push';
 import { initDiag } from './lib/diag';
 import { SplashScreen } from './components/SplashScreen';
-import { SocialLinksButtons, SocialLinksEditor } from './components/SocialLinks';
-import { GiftReceivedCard } from './components/GiftReceivedCard';
-import { specialtyIcon } from './lib/vesoSpecialtyIcons';
 import { InstallAppButton } from './components/InstallAppModal';
 import { ShareInstallModal } from './components/ShareInstallModal';
 import { PlanPaymentReminderModal } from './components/PlanPaymentReminderModal';
@@ -80,7 +74,7 @@ import type {
   StaffAgendaEntry,
   TreatmentProgressEntry,
 } from './lib/types';
-import { effectivePlanStatus, planBadgeLabel, planSuspendedByPayment, type PlanRecord } from './lib/vesoPlans';
+import { effectivePlanStatus, planBadgeLabel, type PlanRecord } from './lib/vesoPlans';
 
 // Secciones de datos que se pueden recargar por separado (recarga selectiva).
 type DataPart = 'giftCards' | 'bookings' | 'notifications' | 'treatment' | 'goals' | 'staffAgenda' | 'users' | 'services' | 'plans';
@@ -89,11 +83,9 @@ type DataPart = 'giftCards' | 'bookings' | 'notifications' | 'treatment' | 'goal
 const CollaboratorScannerPage = lazy(() => import('./components/CollaboratorScannerPage'));
 const ReservationsUnifiedView = lazy(() => import('./components/ReservationsUnifiedView'));
 const MembershipVipView = lazy(() => import('./components/MembershipVipView'));
-const GalleryView = lazy(() => import('./components/GalleryView'));
 const TreatmentTrackingView = lazy(() => import('./components/TreatmentTrackingView'));
 const NotificationsView = lazy(() => import('./components/NotificationsView'));
 const TeamGoalsAgendaView = lazy(() => import('./components/TeamGoalsAgendaView'));
-const SuggestionsView = lazy(() => import('./components/SuggestionsView'));
 const StatsAdminView = lazy(() => import('./components/StatsAdminView'));
 const SettingsGearView = lazy(() => import('./components/SettingsGearView'));
 const UsersManagerView = lazy(() => import('./components/UsersManagerView'));
@@ -114,12 +106,10 @@ type TabId =
   | 'estadisticas'
   | 'usuarios'
   | 'escaner_qr'
-  | 'galeria'
   | 'quienes'
   | 'contacto'
   | 'pagos'
-  | 'configuracion'
-  | 'sugerencias';
+  | 'configuracion';
 
 const ROLE_BADGE_LABELS: Record<PublicUser['role'], string> = {
   superadmin: 'SuperAdmin',
@@ -182,12 +172,10 @@ export default function App() {
       'metas',
       'estadisticas',
       'usuarios',
-      'galeria',
       'quienes',
       'pagos',
       'contacto',
       'configuracion',
-      'sugerencias',
     ]);
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('tab') as TabId | null;
@@ -682,7 +670,6 @@ export default function App() {
     { id: 'escaner_qr', label: 'Escáner QR', icon: <QrCode className="h-4 w-4" />, show: canUseQrScanner },
     ...(canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'seguimiento', label: 'Seguimiento', icon: <HeartPulse className="h-4 w-4" />, show: true },
-    { id: 'galeria', label: 'Galería', icon: <Images className="h-4 w-4" />, show: true },
     { id: 'membresias', label: 'Membresías', icon: <CreditCard className="h-4 w-4" />, show: true },
     ...(!canUseQrScanner ? [{ id: 'colaboradores' as TabId, label: 'Colaboradores', icon: <Handshake className="h-4 w-4" />, show: true }] : []),
     { id: 'metas', label: 'Empleados', icon: <CheckSquare className="h-4 w-4" />, show: isStaff },
@@ -691,7 +678,6 @@ export default function App() {
     { id: 'quienes', label: 'Quiénes somos', icon: <Info className="h-4 w-4" />, show: true },
     { id: 'pagos', label: 'Pagos y cuentas', icon: <Wallet className="h-4 w-4" />, show: true },
     { id: 'contacto', label: 'Contacto', icon: <Phone className="h-4 w-4" />, show: true },
-    { id: 'sugerencias', label: 'Sugerencias', icon: <MessageSquare className="h-4 w-4" />, show: true },
     { id: 'configuracion', label: 'Configuración', icon: <Settings className="h-4 w-4" />, show: isManager },
   ];
 
@@ -730,11 +716,6 @@ export default function App() {
   const myActivePlan =
     user.role === 'paciente'
       ? planRecords.find((p) => p.userId === user.id && effectivePlanStatus(p) === 'activo') || null
-      : null;
-  // Punto 31: plan confirmado que hoy esta suspendido por falta de pago.
-  const mySuspendedPlan =
-    user.role === 'paciente'
-      ? planRecords.find((p) => p.userId === user.id && planSuspendedByPayment(p)) || null
       : null;
   const managerServices = allServices.length > 0 ? allServices : services;
 
@@ -777,7 +758,6 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <SocialLinksButtons config={config} className="border-t border-[#e5dce9] px-4 py-3" />
         <div className="border-t border-[#e5dce9] p-4">
           {user ? (
             <div className="space-y-2">
@@ -871,7 +851,6 @@ export default function App() {
                 </button>
               ))}
             </nav>
-            <SocialLinksButtons config={config} className="border-t border-[#e5dce9] pt-3" />
             <div className="space-y-2 border-t border-[#e5dce9] pt-3">
               <div className="flex items-center gap-2.5 px-1">
                 <label
@@ -1033,14 +1012,6 @@ export default function App() {
             <Suspense fallback={<ScreenLoader />}>
               {activeTab === 'veso' && (
                 <div className="space-y-6 veso-fade-in">
-                  {/* Punto 43: aviso de regalo recibido (o de la gift card caducada) */}
-                  {user && user.role === 'paciente' && (
-                    <GiftReceivedCard
-                      cards={giftCards.filter((g) => g.ownerUserId === user.id)}
-                      config={config}
-                      onGoToWallet={() => navigate('membresias')}
-                    />
-                  )}
                   {/* Hero */}
                   <section className="relative overflow-hidden rounded-3xl bg-[#412a56] p-5 text-white sm:p-8 veso-mesh-bg veso-bento-card">
                     <span
@@ -1173,12 +1144,6 @@ export default function App() {
                                 {planBadgeLabel(myActivePlan.planName)}
                               </span>
                             )}
-                            {mySuspendedPlan && (
-                              <span className="mt-1 flex w-fit items-center gap-1 rounded-lg bg-[#c0243f] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                                <AlertTriangle className="h-3 w-3" />
-                                Servicios suspendidos por pago
-                              </span>
-                            )}
                           </div>
                         )}
                         <img
@@ -1189,6 +1154,46 @@ export default function App() {
                       </div>
                     </div>
                   </section>
+
+                  {/* Punto 41 del Word: la doctora en el bloque de bienvenida */}
+                  {config.doctorPhotoUrl ? (
+                    <section className="mt-3">
+                      <div className="overflow-hidden rounded-3xl border border-[#ffb5c0] bg-white shadow-sm sm:flex sm:items-stretch">
+                        <div className="h-44 w-full shrink-0 sm:h-auto sm:w-56">
+                          <img
+                            src={config.doctorPhotoUrl}
+                            alt="Dra. Verónica Solís Bowen"
+                            className="h-full w-full object-cover object-top"
+                          />
+                        </div>
+                        <div className="flex flex-1 flex-col justify-center p-4 sm:p-5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">
+                            Conoce a tu doctora
+                          </p>
+                          <p className="mt-1 text-lg font-bold leading-tight text-[#412a56]">
+                            Dra. Verónica Solís Bowen
+                          </p>
+                          <p className="text-xs font-semibold text-[#d97b90]">
+                            Dermatología · VESO Dermatología Integral
+                          </p>
+                          <p className="mt-2 text-xs leading-relaxed text-[#1d1822]/70">
+                            Atención médica centrada en el bienestar integral de la piel, el cabello y las uñas.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const derm = specialties.find((sp) => /dermatolog/i.test(sp.name));
+                              if (derm) setModalSpecialty(derm);
+                            }}
+                            className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#412a56] px-4 text-xs font-bold text-white hover:bg-[#352147] cursor-pointer sm:w-auto sm:self-start"
+                          >
+                            <Award className="h-4 w-4 text-[#ffb5c0]" />
+                            Ver su tarjeta digital
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
 
                   {/* Plan activo del paciente */}
                   {myActivePlan && (
@@ -1297,23 +1302,8 @@ export default function App() {
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <p
-                                  className={
-                                    idx === 0
-                                      ? 'text-lg sm:text-xl font-bold text-[#412a56]'
-                                      : 'text-sm font-bold text-[#412a56]'
-                                  }
-                                >
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span
-                                      className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[#fdf1f1] text-[#e290a5] ${
-                                        idx === 0 ? 'h-7 w-7' : 'h-6 w-6'
-                                      }`}
-                                    >
-                                      {specialtyIcon(spec.name, idx === 0 ? 'h-4 w-4' : 'h-3.5 w-3.5')}
-                                    </span>
-                                    {spec.name}
-                                  </span>
+                                <p className={idx === 0 ? 'text-lg sm:text-xl font-bold text-[#412a56]' : 'text-sm font-bold text-[#412a56]'}>
+                                  {spec.name}
                                 </p>
                                 <p className={`mt-1 font-semibold text-[#e290a5] ${idx === 0 ? 'text-sm' : 'text-xs'}`}>
                                   {doctorNamesLabel(spec, '')}
@@ -1621,16 +1611,13 @@ export default function App() {
               )}
 
               {activeTab === 'metas' && user && isStaff && (
-                <div className="space-y-5">
-                  <TeamGoalsAgendaView
-                    user={user}
-                    goals={goals}
-                    agenda={staffAgenda}
-                    staffUsers={staffList}
-                    onRefresh={() => loadProtectedData(user)}
-                  />
-                  <SocialLinksEditor config={config} />
-                </div>
+                <TeamGoalsAgendaView
+                  user={user}
+                  goals={goals}
+                  agenda={staffAgenda}
+                  staffUsers={staffList}
+                  onRefresh={() => loadProtectedData(user)}
+                />
               )}
 
               {activeTab === 'estadisticas' && user && isManager && (
@@ -1682,12 +1669,8 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'galeria' && user && (
-                <GalleryView config={config} user={user} onRefreshData={() => loadProtectedData(user)} />
-              )}
               {activeTab === 'quienes' && <AboutContactView config={config} mode="quienes" />}
               {activeTab === 'contacto' && <AboutContactView config={config} mode="contacto" />}
-              {activeTab === 'sugerencias' && user && <SuggestionsView user={user} />}
               {activeTab === 'pagos' && <PaymentsInfoView config={config} />}
             </Suspense>
           </ErrorBoundary>
@@ -1799,7 +1782,7 @@ export default function App() {
             <DigitalCardPreview
               specialty={modalSpecialty}
               appIconUrl={config.appIconUrl}
-              defaultCardImageUrl={config.specialtyCardImageUrl}
+              doctorPhotoUrl={config.doctorPhotoUrl || ''}
               canUpload={isManager}
               onUploadCardClick={() => {
                 setModalSpecialty(null);
@@ -1826,11 +1809,7 @@ export default function App() {
       />
 
       {/* Aviso de pago del plan activo: se calcula al abrir la app, una vez por día. */}
-      <PlanPaymentReminderModal
-        plan={mySuspendedPlan || myActivePlan}
-        whatsapp={config.contactWhatsapp}
-        onGoToPlan={() => navigate('membresias')}
-      />
+      <PlanPaymentReminderModal plan={myActivePlan} />
 
       {/* Modal edición rápida de servicio y puntos desde pestaña Puntos */}
       {ptsEditing && (
