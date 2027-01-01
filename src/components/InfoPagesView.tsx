@@ -26,8 +26,8 @@ export const AboutContactView: React.FC<{ config: SiteConfig; mode: 'quienes' | 
 
     return (
       <div className="space-y-6 veso-fade-in">
-        <div className="overflow-hidden rounded-3xl bg-[#412a56] text-white sm:flex sm:items-center">
-          <div className="flex-1 p-6">
+        <div className="relative overflow-hidden rounded-3xl bg-[#412a56] text-white">
+          <div className="relative z-10 p-6 sm:max-w-[64%]">
             <p className="text-xs font-semibold text-[#e290a5]">{config.tagline}</p>
             <h2 className="mt-1 text-2xl font-bold">{config.aboutTitle || 'VESO Dermatología Integral'}</h2>
             {config.aboutSummary && (
@@ -35,13 +35,11 @@ export const AboutContactView: React.FC<{ config: SiteConfig; mode: 'quienes' | 
             )}
           </div>
           {config.mascotImageUrl ? (
-            <div className="px-6 pb-6 sm:w-64 sm:shrink-0 sm:px-0 sm:pb-0 sm:pr-6">
-              <img
-                src={config.mascotImageUrl}
-                alt="VESO Dermatología Integral"
-                className="mx-auto h-48 w-full rounded-2xl border-2 border-[#ffb5c0]/40 bg-[#f7f2e8] object-cover object-top sm:h-56"
-              />
-            </div>
+            <img
+              src={config.mascotImageUrl}
+              alt="Dra. Verónica Solís Bowen · VESO Dermatología Integral"
+              className="mx-auto h-52 w-auto object-contain object-bottom sm:absolute sm:bottom-0 sm:right-8 sm:mx-0 sm:h-72"
+            />
           ) : null}
         </div>
 
