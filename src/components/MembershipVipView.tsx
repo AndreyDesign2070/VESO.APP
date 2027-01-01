@@ -24,6 +24,7 @@ import {
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
+import { VesoDesignImage } from './VesoDesignImage';
 import { apiRequest, clearETagCache } from '../lib/api';
 import { QrCanvas } from './QrCanvas';
 import { PaymentProofNotice } from './PaymentProofNotice';
@@ -816,11 +817,10 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         <div className="relative overflow-hidden bg-[#412a56] p-5 text-white veso-mesh-card">
           {cardImage && (
             <>
-              <img
+              <VesoDesignImage
                 src={cardImage}
                 alt="VESO Wallet"
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover veso-parallax-bg"
-                referrerPolicy="no-referrer"
               />
               <div className="pointer-events-none absolute inset-0 bg-[#412a56]/62" />
             </>
@@ -1114,14 +1114,11 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
             const planImage = [config.planEssentialImageUrl, config.planGoldImageUrl, config.planBlackImageUrl][idx] || '';
             const body = (
               <>
-                {planImage && (
-                  <img
-                    src={planImage}
-                    alt={`Diseno ${tier.name}`}
-                    className="mb-2 h-24 w-full rounded-2xl object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                )}
+                <VesoDesignImage
+                  src={planImage}
+                  alt={`Diseno ${tier.name}`}
+                  className="mb-2 h-24 w-full rounded-2xl object-cover"
+                />
                 <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
                   Plan VIP
                 </p>
