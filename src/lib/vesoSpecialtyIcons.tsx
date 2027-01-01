@@ -9,6 +9,7 @@ import {
   Brain,
   Salad,
   Droplets,
+  Droplet,
   Syringe,
 } from 'lucide-react';
 
@@ -31,6 +32,7 @@ export function specialtyIcon(name: string, className = 'h-4 w-4'): React.ReactE
   if (n.includes('ginecolog') || n.includes('obstetric')) return <Baby className={cls} />;
   if (n.includes('psicolog') || n.includes('psiquiatr')) return <Brain className={cls} />;
   if (n.includes('nutricion') || n.includes('bioquimic') || n.includes('nutriolog')) return <Salad className={cls} />;
+  if (n.includes('hematolog')) return <Droplet className={cls} />;
   if (n.includes('vascular') || n.includes('flebol')) return <Droplets className={cls} />;
   if (n.includes('cirugia') || n.includes('ciruj')) return <Syringe className={cls} />;
   return <Stethoscope className={cls} />;
