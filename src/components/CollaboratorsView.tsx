@@ -12,10 +12,26 @@ import {
   X,
   Save,
   ExternalLink,
+  Store,
+  Utensils,
+  BedDouble,
+  Coffee,
+  Truck,
+  CupSoda,
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget } from '../lib/api';
 import { trimLogoFile } from './SmartLogo';
 import type { CollaboratorPartner, PublicUser } from '../lib/types';
+
+const categoryIcon = (category?: string) => {
+  const c = (category || '').toLowerCase();
+  if (c.includes('restaur')) return <Utensils className="h-3.5 w-3.5" />;
+  if (c.includes('hotel')) return <BedDouble className="h-3.5 w-3.5" />;
+  if (c.includes('helad') || c.includes('soda')) return <CupSoda className="h-3.5 w-3.5" />;
+  if (c.includes('caf')) return <Coffee className="h-3.5 w-3.5" />;
+  if (c.includes('distrib') || c.includes('proveed')) return <Truck className="h-3.5 w-3.5" />;
+  return <Store className="h-3.5 w-3.5" />;
+};
 
 interface CollaboratorsViewProps {
   user: PublicUser | null;
@@ -445,7 +461,7 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h3 className="text-base font-bold text-[#412a56]">{partner.name}</h3>
+                    <h3 className="flex items-center gap-1.5 text-base font-bold text-[#412a56]"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[#f29499]">{categoryIcon(partner.category)}</span>{partner.name}</h3>
                     <p className="text-xs text-[#1d1822]/65">
                       {partner.category || 'Aliado VIP'} · +{partner.defaultPoints} pts por visita
                     </p>
