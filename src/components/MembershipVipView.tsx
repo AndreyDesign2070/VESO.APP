@@ -1111,17 +1111,17 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
               Essential, Gold y Black: los mismos beneficios de siempre, con el descuento de cada nivel.
             </p>
           </div>
-          <div className="relative mx-auto w-full sm:mx-0 sm:w-auto sm:shrink-0">
-            <img
-              src={config.doctorPhotoUrl}
-              alt="Dra. Verónica Solís Bowen"
-              className="mx-auto h-44 w-auto object-contain object-bottom sm:h-52"
-            />
-            <div className="absolute left-2 top-6 w-24 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:left-0 sm:top-24 sm:w-28">
+          <div className="flex w-full items-end justify-center gap-4 sm:w-auto sm:shrink-0 sm:gap-5">
+            <div className="mb-10 w-24 shrink-0 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:mb-14 sm:w-28">
               <p className="text-[8px] font-bold uppercase tracking-wider text-[#ffb5c0]">VESO Wallet</p>
               <p className="mt-1 text-[10px] font-bold">Membresía</p>
               <div className="mt-1 h-1.5 w-6 rounded bg-[#ffb5c0]/70" />
             </div>
+            <img
+              src={config.doctorPhotoUrl}
+              alt="Dra. Verónica Solís Bowen"
+              className="h-44 w-auto shrink-0 object-contain object-bottom sm:h-52"
+            />
           </div>
         </div>
       ) : null}
