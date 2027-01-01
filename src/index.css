@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  /* Punto 39 del Word: blanco, beige claro, #3e2b56 y #f29499. */
+  /* Punto 39 del Word: blanco, beige claro y morado #3e2b56.
+     Los DOS corales vuelven: el suave (#ffb5c0) para pastillas, fondos suaves y acentos
+     secundarios; el fuerte (#e290a5) para acciones y lo que debe resaltar. */
   --veso-purple: #3e2b56;
-  --veso-coral: #f29499;
-  --veso-coral-deep: #f29499;
+  --veso-coral: #ffb5c0;
+  --veso-coral-deep: #e290a5;
   --veso-white: #ffffff;
   --veso-beige: #f7f2e8;
   --veso-ink: #1d1822;
@@ -21,6 +23,48 @@
   font-family: 'Peasone';
   src: url('/fonts/Peasone.woff2') format('woff2'), url('/fonts/Peasone.woff') format('woff');
   font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cormorant Garamond';
+  src: url('/fonts/cormorant-italic-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Punto 38: Peasone es de pago (donationware) y no se puede usar aqui, asi que la marca usa
+   la alternativa libre mas parecida: Poppins (geometrica, trazo limpio y redondez suave).
+   Los archivos viven en la propia app (public/fonts), sin depender de Google Fonts. */
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'VESO Marca';
+  src: url('/fonts/poppins-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* El texto general tambien se sirve desde la app: Plus Jakarta Sans local, sin Google Fonts. */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plusjakarta-var.woff2') format('woff2');
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
 }
@@ -49,7 +93,7 @@
   h2,
   h3,
   .font-veso-title {
-    font-family: 'Peasone', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-family: 'Peasone', 'VESO Marca', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
     letter-spacing: 0.01em;
   }
 
