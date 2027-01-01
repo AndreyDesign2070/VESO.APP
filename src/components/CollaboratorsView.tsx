@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget } from '../lib/api';
+import { trimLogoFile } from './SmartLogo';
 import type { CollaboratorPartner, PublicUser } from '../lib/types';
 
 interface CollaboratorsViewProps {
@@ -63,7 +64,10 @@ export const CollaboratorsView: React.FC<CollaboratorsViewProps> = ({
     setSpinner(true);
     setFeedback(null);
     try {
-      const compressed = await compressImageToBudget(file, 512, 0.85, 180000);
+      // Punto 6: al subir el logo se le quita el aire (margen transparente o blanco del borde)
+      // para que despues se vea grande en la franja, sin espacio desperdiciado.
+      const trimmedFile = await trimLogoFile(file);
+      const compressed = await compressImageToBudget(trimmedFile, 512, 0.85, 180000);
       const commaIdx = compressed.dataUrl.indexOf(',');
       const header = commaIdx >= 0 ? compressed.dataUrl.slice(0, commaIdx) : '';
       const mimeMatch = header.match(/data:([^;]+)/);

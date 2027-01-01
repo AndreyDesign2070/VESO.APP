@@ -11,6 +11,15 @@ interface CollaboratorMarqueeProps {
 // mostrando solo logo, nombre y categoria.
 export const CollaboratorMarquee: React.FC<CollaboratorMarqueeProps> = ({ collaborators, onSelect }) => {
   const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
+  // Punto 6: la tarjeta sigue la forma del logo. Misma altura para todas, ancho segun el logo.
+  const [logoRatios, setLogoRatios] = useState<Record<string, number>>({});
+  const CARD_HEIGHT = 112;
+  const LOGO_HEIGHT = 64;
+  const cardWidth = (id: string) => {
+    const ratio = logoRatios[id] || 1;
+    const logoWidth = Math.min(168, Math.max(40, LOGO_HEIGHT * ratio));
+    return Math.round(Math.min(200, Math.max(104, logoWidth + 28)));
+  };
   if (collaborators.length === 0) return null;
   // Duplicar lista para bucle continuo suave hacia la izquierda
   const looped = [...collaborators, ...collaborators];
@@ -25,13 +34,21 @@ export const CollaboratorMarquee: React.FC<CollaboratorMarqueeProps> = ({ collab
               type="button"
               onClick={() => onSelect(partner)}
               title={partner.category ? `${partner.name} · ${partner.category}` : partner.name}
-              className="flex h-[112px] w-[132px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#e5dce9] bg-white px-2 py-2 text-center transition-colors hover:border-[#e290a5] cursor-pointer veso-bento-card"
+              style={{ height: CARD_HEIGHT, width: cardWidth(partner.id) }}
+              className="flex shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#e5dce9] bg-white px-2 py-2 text-center transition-colors hover:border-[#e290a5] cursor-pointer veso-bento-card"
             >
               {partner.logoUrl && !brokenLogos[partner.id] ? (
                 <SmartLogo
                   src={partner.logoUrl}
                   alt={partner.name}
-                  className="h-16 w-16 shrink-0 rounded-xl object-contain"
+                  className="shrink-0 rounded-xl object-contain"
+                  style={{
+                    height: LOGO_HEIGHT,
+                    width: Math.min(168, Math.max(40, LOGO_HEIGHT * (logoRatios[partner.id] || 1))),
+                  }}
+                  onAspect={(ratio) =>
+                    setLogoRatios((prev) => (prev[partner.id] === ratio ? prev : { ...prev, [partner.id]: ratio }))
+                  }
                   onError={() =>
                     setBrokenLogos((prev) => ({ ...prev, [partner.id]: true }))
                   }

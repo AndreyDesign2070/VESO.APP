@@ -10,8 +10,15 @@ import React, { useEffect, useState } from 'react';
  * la imagen original tal cual: nunca se rompe la franja.
  */
 
-const trimmedCache = new Map<string, string>();
-const inFlight = new Map<string, Promise<string | null>>();
+export interface TrimmedLogo {
+  url: string;
+  width: number;
+  height: number;
+  ratio: number;
+}
+
+const trimmedCache = new Map<string, TrimmedLogo>();
+const inFlight = new Map<string, Promise<TrimmedLogo | null>>();
 
 const WHITE_EDGE = 244;
 const MIN_ALPHA = 18;
@@ -27,7 +34,7 @@ function loadImage(url: string, crossOrigin: boolean): Promise<HTMLImageElement>
   });
 }
 
-async function buildTrimmed(url: string): Promise<string | null> {
+async function buildTrimmed(url: string): Promise<TrimmedLogo | null> {
   let img: HTMLImageElement;
   try {
     img = await loadImage(url, true);
@@ -86,23 +93,64 @@ async function buildTrimmed(url: string): Promise<string | null> {
   if (trimmedWidth === cw && trimmedHeight === ch) return null; // ya venia justo
 
   const pad = Math.max(1, Math.round(Math.max(trimmedWidth, trimmedHeight) * 0.02));
+  const outWidth = trimmedWidth + pad * 2;
+  const outHeight = trimmedHeight + pad * 2;
   const out = document.createElement('canvas');
-  out.width = trimmedWidth + pad * 2;
-  out.height = trimmedHeight + pad * 2;
+  out.width = outWidth;
+  out.height = outHeight;
   const outCtx = out.getContext('2d');
   if (!outCtx) return null;
   outCtx.drawImage(canvas, left, top, trimmedWidth, trimmedHeight, pad, pad, trimmedWidth, trimmedHeight);
-  return out.toDataURL('image/png');
+  return { url: out.toDataURL('image/png'), width: outWidth, height: outHeight, ratio: outWidth / outHeight };
 }
 
-export function getTrimmedLogoUrl(url: string): Promise<string | null> {
-  if (trimmedCache.has(url)) return Promise.resolve(trimmedCache.get(url) ?? null);
+/** Mide la imagen ya recortada (o la original si no habia nada que recortar). */
+function measure(img: HTMLImageElement, url: string): TrimmedLogo {
+  const width = img.naturalWidth || 1;
+  const height = img.naturalHeight || 1;
+  return { url, width, height, ratio: width / height };
+}
+
+/** Recorta el logo en el momento de subirlo: se guarda ya limpio, sin aire alrededor. */
+export async function trimLogoFile(file: File): Promise<File> {
+  if (!file.type.startsWith('image/')) return file;
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+      reader.readAsDataURL(file);
+    });
+    const trimmed = await buildTrimmed(dataUrl);
+    if (!trimmed) return file;
+    const blob = await (await fetch(trimmed.url)).blob();
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'logo';
+    return new File([blob], `${baseName}.png`, { type: 'image/png' });
+  } catch {
+    return file;
+  }
+}
+
+export function getTrimmedLogo(url: string): Promise<TrimmedLogo | null> {
+  const cached = trimmedCache.get(url);
+  if (cached) return Promise.resolve(cached);
   const existing = inFlight.get(url);
   if (existing) return existing;
   const job = buildTrimmed(url)
-    .then((result) => {
-      if (result) trimmedCache.set(url, result);
-      return result;
+    .then(async (result) => {
+      if (result) {
+        trimmedCache.set(url, result);
+        return result;
+      }
+      // Sin recorte: se devuelve la original con su proporcion real.
+      try {
+        const img = await loadImage(url, false);
+        const measured = measure(img, url);
+        trimmedCache.set(url, measured);
+        return measured;
+      } catch {
+        return null;
+      }
     })
     .catch(() => null)
     .finally(() => {
@@ -116,29 +164,35 @@ interface SmartLogoProps {
   src: string;
   alt: string;
   className?: string;
+  style?: React.CSSProperties;
   onError?: () => void;
+  /** Proporcion (ancho / alto) del logo ya recortado, para que la tarjeta acompanie su forma. */
+  onAspect?: (ratio: number) => void;
 }
 
-export const SmartLogo: React.FC<SmartLogoProps> = ({ src, alt, className, onError }) => {
-  const [displaySrc, setDisplaySrc] = useState<string>(() => trimmedCache.get(src) || src);
+export const SmartLogo: React.FC<SmartLogoProps> = ({ src, alt, className, style, onError, onAspect }) => {
+  const [displaySrc, setDisplaySrc] = useState<string>(() => trimmedCache.get(src)?.url || src);
 
   useEffect(() => {
     let alive = true;
     const cached = trimmedCache.get(src);
     if (cached) {
-      setDisplaySrc(cached);
+      setDisplaySrc(cached.url);
+      onAspect?.(cached.ratio);
       return () => {
         alive = false;
       };
     }
     setDisplaySrc(src);
-    void getTrimmedLogoUrl(src).then((trimmed) => {
+    void getTrimmedLogo(src).then((trimmed) => {
       if (!alive || !trimmed) return;
-      setDisplaySrc(trimmed);
+      setDisplaySrc(trimmed.url);
+      onAspect?.(trimmed.ratio);
     });
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
   return (
@@ -146,6 +200,7 @@ export const SmartLogo: React.FC<SmartLogoProps> = ({ src, alt, className, onErr
       src={displaySrc}
       alt={alt}
       className={className}
+      style={style}
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={onError}
