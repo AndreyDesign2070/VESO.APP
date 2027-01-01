@@ -2156,6 +2156,14 @@ export async function handleVesoApiRequest<T>(
       throw new Error('La cuenta de SuperAdmin está protegida.');
     }
 
+    // Si la cuenta ya estaba eliminada (purged), este segundo borrado quita la fila
+    // de Inactivos para que no queden cuentas de prueba a la vista.
+    const alreadyPurged = Boolean((target as PublicUser & { purged?: boolean }).purged);
+    if (alreadyPurged) {
+      await deleteDoc(targetRef);
+      return { ok: true, hard: true, purgedRow: true, removed: { plans: 0, bookings: 0, logs: 0, cards: 0 } } as T;
+    }
+
     const removed = { plans: 0, bookings: 0, logs: 0, cards: 0 };
     const wipe = async (
       collectionName: 'planRegistry' | 'bookings' | 'treatmentLogs' | 'giftCards',
