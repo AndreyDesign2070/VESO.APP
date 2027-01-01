@@ -3,6 +3,7 @@ import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, P
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
 import { ClinicalNotesCard } from './ClinicalNotesCard';
+import { ConsentSignatureCard } from './ConsentSignatureCard';
 import { PatientClinicalSummary } from './PatientClinicalSummary';
 import { isInFollowUp, setFollowUp } from '../lib/clinicalNotes';
 import { PatientFeedback } from './PatientFeedback';
@@ -201,7 +202,8 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         l.kind !== 'nota_privada' &&
         l.kind !== 'indicacion' &&
         l.kind !== 'seguimiento_activo' &&
-        l.kind !== 'seguimiento_fin'
+        l.kind !== 'seguimiento_fin' &&
+        l.kind !== 'consentimiento'
     );
     if (isPatient) return base;
     if (selectedPatientId) return base.filter((l) => l.patientUserId === selectedPatientId);
@@ -439,6 +441,17 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         patientUserId={isPatient ? user.id : selectedPatientId}
         isPatient={isPatient}
       />
+
+      {/* Punto 23: consentimiento firmado antes del procedimiento */}
+      {!isPatient && selectedPatient && (
+        <ConsentSignatureCard
+          patient={selectedPatient}
+          logs={logs}
+          canSign={canViewAllPatients}
+          canManage={isManager}
+          onRefresh={onRefresh}
+        />
+      )}
 
       {/* Punto 23: indicaciones para el paciente y notas privadas de la consulta */}
       {(isPatient || selectedPatientId) && (
