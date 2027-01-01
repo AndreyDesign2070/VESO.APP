@@ -3142,6 +3142,20 @@ export async function handleVesoApiRequest<T>(
     return { item } as T;
   }
 
+  // Punto 2 del Word: una meta creada tambien se puede editar (Admin y Gerente).
+  if (pathname.startsWith('/api/goals/') && method === 'PUT') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para editar metas.');
+    const id = pathname.split('/')[3];
+    const src = (body || {}) as Record<string, unknown>;
+    const patch: Record<string, unknown> = { updatedAt: nowIso() };
+    for (const key of ['title', 'description', 'assignedUserId', 'assignedName', 'dueDate', 'dueTime', 'dueTimeEnd']) {
+      if (key in src) patch[key] = src[key];
+    }
+    await updateDoc(doc(firestoreDb, 'goals', id), patch);
+    return { ok: true } as T;
+  }
+
   if (pathname.startsWith('/api/goals/') && pathname.endsWith('/check') && method === 'POST') {
     const id = pathname.split('/')[3];
     await updateDoc(doc(firestoreDb, 'goals', id), { status: 'marcado', checkedAt: nowIso() });
