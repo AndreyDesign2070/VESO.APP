@@ -270,6 +270,9 @@ export interface GiftCardRecord {
   cardType: 'vip' | 'regalo_temporal';
   /** Punto 37: VESO Wallet Familiar del personal de la empresa (mismo comportamiento, beneficios aparte). */
   familiar?: boolean;
+  /** Punto 43: quien regalo la Gift Card y el mensaje que dejo. */
+  giftFromName?: string;
+  giftMessage?: string;
   status: 'activa' | 'desactivada' | 'anulada' | 'vencida';
   balanceUsd: number;
   points: number;
