@@ -1799,6 +1799,7 @@ export default function App() {
             <DigitalCardPreview
               specialty={modalSpecialty}
               appIconUrl={config.appIconUrl}
+              defaultCardImageUrl={config.specialtyCardImageUrl}
               canUpload={isManager}
               onUploadCardClick={() => {
                 setModalSpecialty(null);
