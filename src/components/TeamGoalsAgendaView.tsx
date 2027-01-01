@@ -359,7 +359,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                     type="button"
                     onClick={() => handleToggleCheck(g.id)}
                     aria-label={
-                      g.status === 'no_completada'
+                      g.notCompletedAt && g.status !== 'confirmado'
                         ? 'Meta no completada, marcada con X en rojo'
                         : g.status === 'confirmado'
                           ? 'Meta confirmada en morado'
@@ -368,7 +368,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                             : 'Marcar meta completada'
                     }
                     className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 transition-colors cursor-pointer ${
-                      g.status === 'no_completada'
+                      g.notCompletedAt && g.status !== 'confirmado'
                         ? 'border-red-500 bg-red-50 text-red-600'
                         : g.status === 'confirmado'
                           ? 'border-[#412a56] bg-[#412a56] text-white'
@@ -377,7 +377,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                             : 'border-[#e5dce9] bg-white text-transparent'
                     }`}
                   >
-                    {g.status === 'no_completada' ? <X className="h-5 w-5" strokeWidth={3} /> : <Check className="h-5 w-5" />}
+                    {g.notCompletedAt && g.status !== 'confirmado' ? <X className="h-5 w-5" strokeWidth={3} /> : <Check className="h-5 w-5" />}
                   </button>
                   <div>
                     <p className="text-base font-bold text-[#412a56] leading-tight">
@@ -390,7 +390,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                       {g.description ? ` · ${g.description}` : ''}
                       {g.status === 'marcado' && ' · Marcado (Coral · por confirmar)'}
                       {g.status === 'confirmado' && ` · Confirmado por ${g.confirmedByName || 'Gerencia'} (Morado)`}
-                      {g.status === 'no_completada' && (
+                      {g.notCompletedAt && g.status !== 'confirmado' && (
                         <span className="font-bold text-red-600">
                           {` · NO COMPLETADA${g.notCompletedByName ? ` (marcada por ${g.notCompletedByName})` : ' (marcada por gerencia)'}`}
                         </span>
@@ -409,7 +409,7 @@ export const TeamGoalsAgendaView: React.FC<TeamGoalsAgendaViewProps> = ({
                         Confirmar (Morado)
                       </button>
                     )}
-                    {g.status !== 'no_completada' && (
+                    {!(g.notCompletedAt && g.status !== 'confirmado') && (
                       <button
                         type="button"
                         onClick={() => handleMarkNotCompleted(g.id)}
