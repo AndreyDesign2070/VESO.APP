@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ShoppingBag, Trash2, Calendar, Clock, UserCheck, Award, CheckCircle2, Plus } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { specialtyIcon } from '../lib/vesoSpecialtyIcons';
 import type { BookingRecord, CartItem, ComboPackage, GiftCardRecord, PublicUser, ServiceItem, SpecialtyItem } from '../lib/types';
 
 interface BookingViewProps {
@@ -215,7 +216,10 @@ export const BookingView: React.FC<BookingViewProps> = ({
                   >
                     <div>
                       <p className="text-sm font-bold text-[#412a56]">{srv.name}</p>
-                      <p className="mt-0.5 text-xs text-[#1d1822]/70">
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-[#1d1822]/70">
+                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[#f29499]">
+                          {specialtyIcon(spec?.name || 'VESO', 'h-3.5 w-3.5')}
+                        </span>
                         {spec?.name || 'VESO'} · {srv.durationMinutes} min · +{srv.pointsAwarded} pts
                       </p>
                     </div>
