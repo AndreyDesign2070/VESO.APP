@@ -2109,15 +2109,16 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {([
-                { key: 'walletCardImageUrl', label: 'VESO Wallet', file: 'VESO_Wallet' },
-                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad' },
-                { key: 'planEssentialImageUrl', label: 'Plan Essential', file: 'Plan_Essential' },
-                { key: 'planGoldImageUrl', label: 'Plan Gold', file: 'Plan_Gold' },
-                { key: 'planBlackImageUrl', label: 'Plan Black', file: 'Plan_Black' },
-              ] as Array<{ key: 'walletCardImageUrl' | 'specialtyCardImageUrl' | 'planEssentialImageUrl' | 'planGoldImageUrl' | 'planBlackImageUrl'; label: string; file: string }>).map((slot) => {
+                { key: 'walletCardImageUrl', label: 'VESO Wallet', file: 'VESO_Wallet', size: '1150 x 435 px · 2.6:1' },
+                { key: 'specialtyCardImageUrl', label: 'Presentacion de especialidad', file: 'Tarjeta_Especialidad', size: '1000 x 560 px · 16:9' },
+                { key: 'planEssentialImageUrl', label: 'Plan Essential', file: 'Plan_Essential', size: '620 x 195 px · 3.2:1' },
+                { key: 'planGoldImageUrl', label: 'Plan Gold', file: 'Plan_Gold', size: '620 x 195 px · 3.2:1' },
+                { key: 'planBlackImageUrl', label: 'Plan Black', file: 'Plan_Black', size: '620 x 195 px · 3.2:1' },
+              ] as Array<{ key: 'walletCardImageUrl' | 'specialtyCardImageUrl' | 'planEssentialImageUrl' | 'planGoldImageUrl' | 'planBlackImageUrl'; label: string; file: string; size: string }>).map((slot) => {
                 const current = String(draft[slot.key] || '');
                 return (
                   <div key={slot.key} className="rounded-2xl border border-[#e5dce9] bg-[#f6f3f8] p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#1d1822]/50">{slot.size}</p>
                     <p className="text-xs font-bold text-[#412a56]">{slot.label}</p>
                     {current ? (
                       <img
