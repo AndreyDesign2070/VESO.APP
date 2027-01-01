@@ -3502,6 +3502,10 @@ export async function handleVesoApiRequest<T>(
       deletedAt: string | null;
     } = {
       id,
+      // Punto 22: la etiqueta "mejor / peor" de una foto viaja como kind 'etiqueta_foto'.
+      ...(body.kind === 'etiqueta_foto' || body.kind === 'logro' || body.kind === 'feedback'
+        ? { kind: body.kind as 'etiqueta_foto' | 'logro' | 'feedback' }
+        : {}),
       patientUserId: String(body.patientUserId || me.id),
       patientName: String(body.patientName || me.fullName),
       conditionName: String(body.conditionName || 'Seguimiento'),
