@@ -64,6 +64,8 @@ const SafariShareBar: React.FC = () => (
 interface InstallAppButtonProps {
   label?: string;
   compact?: boolean;
+  /** Clases para la etiqueta; sirve para ocultarla en pantallas muy angostas (iPhone). */
+  labelClassName?: string;
   appTitle?: string;
   iconUrl?: string;
   variant?: 'purple' | 'white' | 'outline' | 'coral' | 'collab';
@@ -75,6 +77,7 @@ interface InstallAppButtonProps {
 export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
   label = 'Crear icono',
   compact = false,
+  labelClassName = '',
   appTitle = 'VESO Integral',
   iconUrl = '/pwa-192x192.png',
   variant = 'outline',
@@ -409,7 +412,7 @@ export const InstallAppButton: React.FC<InstallAppButtonProps> = ({
             isDarkText ? 'text-[#412a56]' : 'text-[#e290a5]'
           }`}
         />
-        <span>{label}</span>
+        <span className={labelClassName}>{label}</span>
       </button>
 
       {modalNode}
