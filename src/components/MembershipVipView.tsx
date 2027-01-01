@@ -98,7 +98,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [planAction, setPlanAction] = useState<{ id: string; action: 'desactivar' | 'anular' } | null>(null);
   const [planReason, setPlanReason] = useState('');
 
-  // Regalo temporal de 3 días (mismo sistema de puntos que VIP)
+  // Regalo temporal de 1 mes (mismo sistema de puntos que VIP)
   const [giftQuery, setGiftQuery] = useState('');
   const [giftResults, setGiftResults] = useState<Array<{ id: string; username: string; fullName: string }>>([]);
   const [giftSearching, setGiftSearching] = useState(false);
@@ -376,7 +376,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         text:
           action === 'aprobar'
             ? wasGift
-              ? `Solicitud aprobada: Gift Card de regalo de 3 días emitida a nombre de ${resolved?.targetName || 'el destinatario'}.`
+              ? `Solicitud aprobada: Gift Card de regalo de 1 mes emitida a nombre de ${resolved?.targetName || 'el destinatario'}.`
               : 'Solicitud aprobada: VESO Wallet emitido y puntos acreditados al paciente.'
             : 'Solicitud rechazada y paciente notificado.',
       });
@@ -659,7 +659,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         onRefreshData();
         setFeedback({
           ok: true,
-          text: `Solicitud de regalo enviada para ${target?.fullName || 'tu contacto'}. El personal confirmará el pago y la Gift Card de 3 días se emitirá a su nombre.`,
+          text: `Solicitud de regalo enviada para ${target?.fullName || 'tu contacto'}. El personal confirmará el pago y la Gift Card de 1 mes se emitirá a su nombre.`,
         });
         return;
       }
@@ -683,7 +683,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setGiftNote('');
       clearETagCache('/api/gift-cards');
       onRefreshData();
-      setFeedback({ ok: true, text: `Gift Card temporal enviada de parte de ${user.fullName} (válida por 3 días).` });
+      setFeedback({ ok: true, text: `Gift Card temporal enviada de parte de ${user.fullName} (válida por 1 mes).` });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar el regalo.' });
     } finally {
@@ -808,7 +808,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           <div className="relative flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[#ffb5c0]">
-                {card.cardType === 'regalo_temporal' ? 'GIFT CARD TEMPORAL (3 DÍAS)' : 'VESO WALLET'}
+                {card.cardType === 'regalo_temporal' ? 'GIFT CARD TEMPORAL (1 MES)' : 'VESO WALLET'}
               </p>
               <h4 className="mt-1 text-lg font-bold">{card.ownerName}</h4>
               {cedula && <p className="text-[11px] text-white/80">CI: {cedula}</p>}
@@ -1787,7 +1787,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         <div className="rounded-3xl border border-[#e5dce9] bg-[#fff0f3] p-5">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#412a56]">
             <Gift className="h-5 w-5 text-[#e290a5]" />
-            {isManager ? 'Emitir VESO Wallet o Gift Card (3 días)' : 'Regalar Gift Card (3 días)'}
+            {isManager ? 'Emitir VESO Wallet o Gift Card (1 mes)' : 'Regalar Gift Card (1 mes)'}
           </h3>
           <p className="mt-1 text-xs text-[#1d1822]/75">
             Busca a un usuario registrado en VESO Integral para emitirle un VESO Wallet o enviarle una Gift Card.
@@ -1916,7 +1916,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   />
                 </div>
                 <div className="flex flex-col justify-center rounded-xl border border-[#ffb5c0] bg-[#fff0f3] px-3 py-2 text-xs text-[#412a56]">
-                  <span className="font-bold">Vence automáticamente (+3 días):</span>
+                  <span className="font-bold">Vence automáticamente (+1 mes):</span>
                   <span className="tabular-nums">
                     {(() => {
                       if (!giftStartDate) return '—';
@@ -1959,9 +1959,9 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
               <p className="rounded-xl bg-[#fff0f3] px-3 py-2 text-[11px] font-semibold text-[#412a56]">
                 {isManager ? (
-                  <>Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>3 días</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                  <>Regalo temporal: máximo <strong>$50 USD</strong>, vigencia de <strong>1 mes</strong> desde la fecha elegida y <strong>manejo de puntos igual que VIP</strong>. Se enviará automáticamente con el mensaje: <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
                 ) : (
-                  <>Regalo temporal: máximo <strong>$50 USD</strong> y vigencia de <strong>3 días</strong>. Al enviar, el personal confirma tu pago y la Gift Card se emite a nombre de la persona que elijas, con el mensaje <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
+                  <>Regalo temporal: máximo <strong>$50 USD</strong> y vigencia de <strong>1 mes</strong>. Al enviar, el personal confirma tu pago y la Gift Card se emite a nombre de la persona que elijas, con el mensaje <em>&ldquo;De parte de: {user?.fullName}&rdquo;</em>.</>
                 )}
               </p>
               <div className="flex flex-wrap gap-2">
@@ -1972,7 +1972,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#ffb5c0] px-4 text-sm font-bold text-[#412a56] cursor-pointer"
                 >
                   <Gift className="h-4 w-4" />
-                  Regalar temporal (3 días)
+                  Regalar temporal (1 mes)
                 </button>
                 {isManager && (
                   <button
