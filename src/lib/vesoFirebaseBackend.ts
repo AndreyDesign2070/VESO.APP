@@ -2657,6 +2657,16 @@ export async function handleVesoApiRequest<T>(
     const cardSnap = await getDocs(cardQuery);
     if (cardSnap.empty) throw new Error('No encontramos ninguna Gift Card con ese código.');
     const cardId = cardSnap.docs[0].id;
+    const cardOwner = cardSnap.docs[0].data() as { ownerUserId?: string; ownerName?: string };
+    // Punto 7 del Word: a un paciente inactivo se le bloquea la suma automatica de puntos
+    // por canje. El ajuste manual del escaner sigue disponible para el caso raro en el local.
+    if (cardOwner.ownerUserId) {
+      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId));
+      const owner = ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
+      if (owner && owner.isActive === false) {
+        throw new Error('El paciente está inactivo: no se pueden sumar puntos por canje.');
+      }
+    }
     const idempotencyKey = `canje_${collaboratorId}_${canjeId}`;
     const applied = await handleVesoApiRequest<{ alreadyApplied?: boolean }>(
       `/api/gift-cards/${cardId}/mutate`,
@@ -2669,6 +2679,29 @@ export async function handleVesoApiRequest<T>(
         }),
       }
     );
+    // Punto 7 del Word: el canje deja una linea corta en el Seguimiento del paciente.
+    if (!applied?.alreadyApplied && cardOwner.ownerUserId && awardPoints > 0) {
+      const logId = makeId('trt');
+      const nowLog = new Date();
+      await setDoc(doc(firestoreDb, 'treatmentLogs', logId), {
+        id: logId,
+        kind: 'puntos',
+        patientUserId: cardOwner.ownerUserId,
+        patientName: cardOwner.ownerName || '',
+        conditionName: 'Puntos VESO',
+        score: 0,
+        title: `Sumaste ${awardPoints} puntos en ${partner.name || 'el aliado'}`,
+        notes: '',
+        photoMediaId: null,
+        photoUrl: null,
+        recordedAt: nowLog.toISOString(),
+        recordedDate: nowLog.toLocaleDateString('es-EC'),
+        recordedTime: nowLog.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
+        recordedByUserId: me.id,
+        recordedByName: me.fullName,
+        deletedAt: null,
+      });
+    }
     return {
       awardedPoints: awardPoints,
       partnerName: partner.name || 'Colaborador',
