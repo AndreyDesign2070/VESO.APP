@@ -279,6 +279,9 @@ export interface GiftCardRecord {
   /** Punto 43: quien regalo la Gift Card y el mensaje que dejo. */
   giftFromName?: string;
   giftMessage?: string;
+  /** Punto 43 ampliado: el regalo caducado ya se acredito en la VESO Wallet del paciente. */
+  giftCreditAppliedAt?: string | null;
+  giftCreditAppliedToCardId?: string | null;
   status: 'activa' | 'desactivada' | 'anulada' | 'vencida';
   balanceUsd: number;
   points: number;
