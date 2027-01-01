@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   MessageCircle,
   RefreshCw,
+  UserX,
 } from 'lucide-react';
 import { saveSkinConditions, useSkinConditions } from '../lib/skinConditions';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
@@ -313,15 +314,29 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
       setProtectedAlert(msg);
       return;
     }
+    const ok = window.confirm(
+      `¿Eliminar definitivamente a ${u.fullName} (@${u.username})?\n\nSe borran también su plan, sus reservas, sus registros de tratamiento y sus tarjetas VESO. La cuenta ya no podrá entrar a la app.`
+    );
+    if (!ok) return;
     setBusy(true);
     setFeedback(null);
     try {
-      await apiRequest(`/api/users/${u.id}`, { method: 'DELETE' });
+      const res = await apiRequest<{ removed?: { plans: number; bookings: number; logs: number; cards: number } }>(
+        `/api/users/${u.id}`,
+        { method: 'DELETE' }
+      );
       clearETagCache('/api/users');
       onRefresh();
-      setFeedback({ ok: true, text: `${u.fullName} fue desactivado (borrado lógico recuperable).` });
+      const r = res?.removed;
+      const detalle = r
+        ? ` Planes: ${r.plans} · Reservas: ${r.bookings} · Registros: ${r.logs} · Tarjetas: ${r.cards}.`
+        : '';
+      setFeedback({
+        ok: true,
+        text: `${u.fullName} fue eliminado y ya no puede entrar a la app.${detalle}`,
+      });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo desactivar.';
+      const msg = err instanceof Error ? err.message : 'No se pudo eliminar.';
       setFeedback({ ok: false, text: msg });
       if (msg.toLowerCase().includes('superadmin')) {
         setProtectedAlert(msg);
@@ -947,6 +962,16 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                             {isSuperAdminAccount(u) ? <ShieldCheck className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
                           </button>
                         )}
+                        {canManageAdmins && !isSuperAdminAccount(u) && u.id !== currentUser.id && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(u)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-white text-[#c0243f] cursor-pointer"
+                            title="Eliminar definitivamente"
+                          >
+                            <UserX className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
                     ) : canManageAdmins ? (
                       <div className="flex items-center gap-1.5">
@@ -960,8 +985,8 @@ export const UsersManagerView: React.FC<UsersManagerViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handlePurgeUser(u)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e290a5] bg-[#fff0f3] text-[#412a56] cursor-pointer"
+                          onClick={() => handleDelete(u)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#c0243f] bg-[#fff0f3] text-[#c0243f] cursor-pointer"
                           title="Eliminar definitivamente"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
