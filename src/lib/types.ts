@@ -383,10 +383,13 @@ export interface GoalChecklistItem {
   dueDate: string;
   dueTime?: string;
   dueTimeEnd?: string;
-  status: 'pendiente' | 'marcado' | 'confirmado';
+  // Punto 33 del Word: gerencia/admin tambien pueden marcar la tarea como NO completada (X en rojo).
+  status: 'pendiente' | 'marcado' | 'confirmado' | 'no_completada';
   checkedAt: string | null;
   confirmedByName: string | null;
   confirmedAt: string | null;
+  notCompletedByName?: string | null;
+  notCompletedAt?: string | null;
 }
 
 export interface NotificationItem {
