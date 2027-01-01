@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowLeft,
+  Trash2,
 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
 import { QrCanvas } from './QrCanvas';
@@ -119,6 +120,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
 
   const isManager = Boolean(user && ['superadmin', 'admin', 'gerente', 'empleado'].includes(user.role));
   const isPatient = user?.role === 'paciente';
+  const isAdminUser = Boolean(user && ['superadmin', 'admin'].includes(user.role));
   const myVipCard = isPatient
     ? giftCards.find((g) => g.ownerUserId === user?.id && g.cardType === 'vip' && !g.deletedAt)
     : undefined;
@@ -308,6 +310,22 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       });
     } catch (err) {
       setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Solo Admin: borrar una solicitud (por ejemplo una de prueba).
+  const handleDeleteRequest = async (requestId: string) => {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/gift-card-requests/${requestId}`, { method: 'DELETE' });
+      await loadRequests();
+      setFeedback({ ok: true, text: 'Solicitud eliminada.' });
+    } catch (err) {
+      setFeedback({ ok: false, text: err instanceof Error ? err.message : 'No se pudo eliminar la solicitud.' });
     } finally {
       setBusy(false);
     }
@@ -1073,6 +1091,18 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                           <X className="h-3.5 w-3.5" />
                           Rechazar
                         </button>
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteRequest(r.id)}
+                            title="Eliminar solicitud"
+                            aria-label="Eliminar solicitud"
+                            className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#e5dce9] bg-white text-[#412a56] hover:bg-[#fdf4f6] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
                     ) : (
                       <span
