@@ -68,6 +68,8 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
   const [scanning, setScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [lookup, setLookup] = useState<LookupResult | null>(null);
+  // Punto 7 del Word: mostrar de antemano cuantos puntos da este aliado por canje.
+  const [partnerPoints, setPartnerPoints] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -107,6 +109,32 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
       stopCamera();
     };
   }, []);
+
+  // Punto 7: los puntos que gana el paciente por este colaborador se leen una vez,
+  // para mostrarlos en el boton antes de canjear.
+  useEffect(() => {
+    const collabId = (user as { collaboratorId?: string } | null)?.collaboratorId;
+    if (!collabId) {
+      setPartnerPoints(null);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await apiRequest<{ items: Array<{ id: string; defaultPoints?: number }> }>(
+          '/api/collaborators',
+          { useETag: false }
+        );
+        const mine = (res.items || []).find((c) => c.id === collabId);
+        if (alive) setPartnerPoints(typeof mine?.defaultPoints === 'number' ? mine.defaultPoints : null);
+      } catch {
+        if (alive) setPartnerPoints(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user]);
 
   const hydrateEditorFromLookup = (res: LookupResult) => {
     setEditFullName(res.patient?.fullName || res.giftCard.ownerName || '');
@@ -715,7 +743,11 @@ export const CollaboratorScannerPage: React.FC<CollaboratorScannerPageProps> = (
                       className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#e290a5] px-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      {busy ? 'Registrando...' : 'Canjear y abonar puntos'}
+                      {busy
+                        ? 'Registrando...'
+                        : partnerPoints && partnerPoints > 0
+                          ? `Canjear y abonar +${partnerPoints} puntos`
+                          : 'Canjear y abonar puntos'}
                     </button>
                   </div>
 
