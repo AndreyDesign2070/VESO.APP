@@ -38,7 +38,7 @@ export const AboutContactView: React.FC<{ config: SiteConfig; mode: 'quienes' | 
             <img
               src={config.mascotImageUrl}
               alt="Dra. Verónica Solís Bowen · VESO Dermatología Integral"
-              className="mx-auto h-52 w-auto object-contain object-bottom sm:absolute sm:bottom-0 sm:right-8 sm:mx-0 sm:h-72"
+              className="mx-auto h-52 w-auto object-contain object-bottom sm:absolute sm:bottom-0 sm:right-8 sm:mx-0 sm:h-[86%] sm:max-h-64"
             />
           ) : null}
         </div>
