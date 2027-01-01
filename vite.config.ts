@@ -12,6 +12,31 @@ export default defineConfig(() => {
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
+      // Punto 39 del Word: paleta de la app (blanco, beige claro, #3e2b56 y #f29499).
+      // Se reescriben los VALORES de color del CSS generado. Los selectores de Tailwind
+      // llevan el # escapado (\#412a56), asi que no se tocan y las clases siguen coincidiendo
+      // con el className que queda en el JavaScript.
+      {
+        name: 'veso-palette',
+        apply: 'build',
+        generateBundle(_options: unknown, bundle: Record<string, { type: string; fileName: string; source?: unknown }>) {
+          const map: Array<[RegExp, string]> = [
+            [/(?<!\\)#412a56/gi, '#3e2b56'],
+            [/(?<!\\)#ffb5c0/gi, '#f29499'],
+            [/(?<!\\)#e290a5/gi, '#f29499'],
+            [/(?<!\\)#f6f3f8/gi, '#f4efe6'],
+            [/(?<!\\)#fff0f3/gi, '#fdf1f1'],
+            [/(?<!\\)#e5dce9/gi, '#e6dccb'],
+          ];
+          for (const file of Object.values(bundle)) {
+            if (file.type === 'asset' && file.fileName.endsWith('.css') && typeof file.source === 'string') {
+              let css = file.source as string;
+              for (const [pattern, value] of map) css = css.replace(pattern, value);
+              file.source = css;
+            }
+          }
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
