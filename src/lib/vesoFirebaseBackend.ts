@@ -2333,6 +2333,87 @@ export async function handleVesoApiRequest<T>(
     return { card: updatedSnap.data() } as T;
   }
 
+  // Punto 34 del Word: reporte de beneficio por colaborador. Cada canje del escaner deja una
+  // transaccion con id "canje_<colaboradorId>_<canjeId>" dentro de la Gift Card del paciente,
+  // asi que el reporte se arma leyendo esas transacciones: no hace falta coleccion nueva.
+  if (pathname === '/api/reports/collaborators' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me || !isOperationalRole(me.role)) throw new Error('No tienes permiso para ver este reporte.');
+    const [colSnap, cardsSnap] = await Promise.all([
+      getDocs(query(collection(firestoreDb, 'collaborators'), limit(200))),
+      getDocs(query(collection(firestoreDb, 'giftCards'), limit(500))),
+    ]);
+    type RepRow = {
+      collaboratorId: string;
+      name: string;
+      logoUrl: string;
+      scans: number;
+      people: Set<string>;
+      points: number;
+      lastScanAt: string;
+    };
+    const rows = new Map<string, RepRow>();
+    // Todos los colaboradores entran al reporte desde el primer dia (aunque tengan 0 escaneos).
+    colSnap.docs.forEach((d) => {
+      const c = d.data() as { name?: string; logoUrl?: string };
+      rows.set(d.id, {
+        collaboratorId: d.id,
+        name: c.name || 'Colaborador',
+        logoUrl: c.logoUrl || '',
+        scans: 0,
+        people: new Set<string>(),
+        points: 0,
+        lastScanAt: '',
+      });
+    });
+    cardsSnap.docs.forEach((d) => {
+      const card = d.data() as {
+        ownerUserId?: string;
+        transactions?: Array<{ id?: string; pointsDelta?: number; at?: string }>;
+      };
+      const owner = card.ownerUserId || d.id;
+      (card.transactions || []).forEach((tx) => {
+        const txId = String(tx.id || '');
+        if (!txId.startsWith('canje_')) return;
+        const rest = txId.slice('canje_'.length);
+        // El id del canje no lleva guion bajo, asi que el ultimo separador cierra el colaborador.
+        const cut = rest.lastIndexOf('_');
+        const collabId = cut > 0 ? rest.slice(0, cut) : rest;
+        let row = rows.get(collabId);
+        if (!row) {
+          row = {
+            collaboratorId: collabId,
+            name: 'Colaborador dado de baja',
+            logoUrl: '',
+            scans: 0,
+            people: new Set<string>(),
+            points: 0,
+            lastScanAt: '',
+          };
+          rows.set(collabId, row);
+        }
+        row.scans += 1;
+        row.people.add(owner);
+        row.points += Math.max(0, Math.round(Number(tx.pointsDelta || 0)));
+        const at = String(tx.at || '');
+        if (at > row.lastScanAt) row.lastScanAt = at;
+      });
+    });
+    return {
+      rows: [...rows.values()]
+        .map((r) => ({
+          collaboratorId: r.collaboratorId,
+          name: r.name,
+          logoUrl: r.logoUrl,
+          scans: r.scans,
+          people: r.people.size,
+          points: r.points,
+          lastScanAt: r.lastScanAt,
+        }))
+        .sort((a, b) => b.scans - a.scans || a.name.localeCompare(b.name)),
+    } as T;
+  }
+
   if (pathname === '/api/gift-card-requests' && method === 'GET') {
     const me = await getCurrentProfile();
     if (!me) return { items: [], data: [], isFirstTime: false } as T;
