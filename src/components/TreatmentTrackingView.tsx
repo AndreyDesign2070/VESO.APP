@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2 } from 'lucide-react';
+import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2, AlertTriangle, FileText, BookmarkCheck } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
 import { ClinicalNotesCard } from './ClinicalNotesCard';
+import { PatientClinicalSummary } from './PatientClinicalSummary';
+import { isInFollowUp, setFollowUp } from '../lib/clinicalNotes';
 import { PatientFeedback } from './PatientFeedback';
 import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
@@ -105,6 +107,10 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
 
   const photosPatientId = canViewAllPatients ? selectedPatientId : user.id;
   const [legacyPairs, setLegacyPairs] = useState<TreatmentPhotoPair[]>([]);
+  // Punto 23: resumen de la consulta y filtro de pacientes en seguimiento.
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [onlyFollowUp, setOnlyFollowUp] = useState(false);
+  const [followUpBusy, setFollowUpBusy] = useState(false);
 
   // Fotos del sistema anterior (Cloud Run): se piden con la sesión y se muestran
   // junto a las nuevas para no perder el historial que ya existía.
@@ -168,8 +174,9 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
 
   const filteredPatients = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
-    if (!q) return patients;
     return patients.filter((p) => {
+      if (onlyFollowUp && !isInFollowUp(logs, p.id)) return false;
+      if (!q) return true;
       const cedula = (p.nationalId || p.formResponses?.cedula || '').toLowerCase();
       return (
         p.fullName.toLowerCase().includes(q) ||
@@ -177,7 +184,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
         cedula.includes(q)
       );
     });
-  }, [patients, patientSearch]);
+  }, [patients, patientSearch, onlyFollowUp, logs]);
 
   const selectedPatient = useMemo(
     () => (canViewAllPatients && selectedPatientId ? patients.find((p) => p.id === selectedPatientId) || null : null),
@@ -249,6 +256,31 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       setFeedback(err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.');
     } finally {
       setLabelBusy(null);
+    }
+  };
+
+  // Punto 23: marcar al paciente "en seguimiento" o quitarlo.
+  const selectedInFollowUp = selectedPatient ? isInFollowUp(logs, selectedPatient.id) : false;
+  const handleToggleFollowUp = async () => {
+    if (!selectedPatient || followUpBusy) return;
+    setFollowUpBusy(true);
+    try {
+      await setFollowUp({
+        patientUserId: selectedPatient.id,
+        patientName: selectedPatient.fullName,
+        on: !selectedInFollowUp,
+      });
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(
+        selectedInFollowUp
+          ? `${selectedPatient.fullName} salió del seguimiento.`
+          : `${selectedPatient.fullName} quedó en seguimiento.`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'No se pudo cambiar el seguimiento.');
+    } finally {
+      setFollowUpBusy(false);
     }
   };
 
@@ -540,6 +572,18 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                 />
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setOnlyFollowUp((v) => !v)}
+              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold cursor-pointer ${
+                onlyFollowUp
+                  ? 'bg-[#412a56] text-[#ffb5c0]'
+                  : 'border border-[#e5dce9] bg-white text-[#412a56]'
+              }`}
+            >
+              <BookmarkCheck className="h-3.5 w-3.5" />
+              Solo en seguimiento
+            </button>
 
             {filteredPatients.length === 0 ? (
               <p className="rounded-2xl bg-[#f6f3f8] p-4 text-center text-xs text-[#1d1822]/65">
@@ -627,6 +671,35 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                       Condición: {selectedPatient.diseases.join(', ')}
                     </p>
                   )}
+                  {String(selectedPatient.formResponses?.alergias || '').trim() && (
+                    <p className="mt-2 inline-flex items-start gap-1.5 rounded-xl bg-[#ffb5c0] px-2.5 py-1.5 text-xs font-bold text-[#412a56]">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      Alergias: {selectedPatient.formResponses?.alergias}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleFollowUp}
+                      disabled={followUpBusy}
+                      className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold disabled:opacity-60 cursor-pointer ${
+                        selectedInFollowUp
+                          ? 'bg-[#ffb5c0] text-[#412a56]'
+                          : 'border border-white/40 text-white'
+                      }`}
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      {selectedInFollowUp ? 'En seguimiento' : 'Marcar en seguimiento'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSummaryOpen(true)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-white/40 px-3 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Resumen de la consulta
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="rounded-2xl bg-white/10 px-4 py-2">
@@ -826,6 +899,14 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
           </div>
         )}
       </div>
+
+      {summaryOpen && selectedPatient && (
+        <PatientClinicalSummary
+          patient={selectedPatient}
+          logs={logs}
+          onClose={() => setSummaryOpen(false)}
+        />
+      )}
 
       {/* Galería privada de seguimiento */}
       <div className="space-y-3">
