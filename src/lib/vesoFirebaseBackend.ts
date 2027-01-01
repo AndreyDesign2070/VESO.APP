@@ -2758,12 +2758,15 @@ export async function handleVesoApiRequest<T>(
 
   // Horas bloqueadas por Admin/Gerente (reunión, viaje u otra ausencia).
   // Viven en bookingSlots para que una reserva nunca pueda ocuparlas.
+  // Las reglas de Firestore solo aceptan las llaves id/date/time/active/status/bookingId/updatedAt,
+  // asi que el bloqueo se marca con el prefijo BLOCK_PREFIX dentro de bookingId.
   if (pathname === '/api/bookings/blocked' && (method === 'GET' || method === 'POST')) {
     const me = await getCurrentProfile();
     if (!me || !isManagerRole(me.role)) {
       throw new Error('Solo Admin y Gerente pueden bloquear horas de servicio.');
     }
     const colRef = collection(firestoreDb, 'bookingSlots');
+    const BLOCK_PREFIX = 'bloqueo:';
 
     if (method === 'GET') {
       const date = String(parsed.searchParams.get('date') || '').trim();
@@ -2771,8 +2774,12 @@ export async function handleVesoApiRequest<T>(
       const snap = await getDocs(query(colRef, where('date', '==', date), limit(60)));
       const blocked = snap.docs
         .map((d) => d.data() as OccupiedSlot)
-        .filter((s) => s.active === true && s.blocked === true)
-        .map((s) => ({ id: s.id, time: s.time, note: s.note || '', by: s.blockedByName || '' }))
+        .filter((s) => s.active === true && String(s.bookingId || '').startsWith(BLOCK_PREFIX))
+        .map((s) => ({
+          id: s.id,
+          time: s.time,
+          note: String(s.bookingId || '').slice(BLOCK_PREFIX.length),
+        }))
         .sort((a, b) => a.time.localeCompare(b.time));
       return { date, blocked } as T;
     }
@@ -2788,7 +2795,7 @@ export async function handleVesoApiRequest<T>(
       )
     );
     if (times.length === 0) throw new Error('Elige al menos una hora.');
-    const note = String(body.note || '').slice(0, 160);
+    const note = String(body.note || '').trim().slice(0, 100);
     const now = nowIso();
     const done: string[] = [];
     const skipped: Array<{ time: string; reason: string }> = [];
@@ -2802,32 +2809,33 @@ export async function handleVesoApiRequest<T>(
       const slotRef = doc(firestoreDb, 'bookingSlots', slotId);
       const slotSnap = await getDoc(slotRef).catch(() => null);
       const existing = slotSnap && slotSnap.exists() ? (slotSnap.data() as OccupiedSlot) : null;
+      const alreadyBlocked = Boolean(
+        existing && existing.active && String(existing.bookingId || '').startsWith(BLOCK_PREFIX)
+      );
 
       if (action === 'block') {
-        if (existing && existing.active && !existing.blocked) {
+        if (existing && existing.active && !alreadyBlocked) {
           skipped.push({ time, reason: 'Ya hay una reserva a esa hora' });
           continue;
         }
-        const slotDoc: OccupiedSlot = {
+        // Solo las llaves que permiten las reglas vigentes.
+        await setDoc(slotRef, {
           id: slotId,
           date,
           time,
           active: true,
-          blocked: true,
-          note: note || null,
-          blockedByName: me.fullName,
           status: 'pendiente',
-          bookingId: '',
+          bookingId: `${BLOCK_PREFIX}${note}`.slice(0, 120),
           updatedAt: now,
-        };
-        await setDoc(slotRef, stripUndefined(slotDoc as unknown as Record<string, unknown>));
+        });
         done.push(time);
       } else {
-        if (!existing || !existing.blocked) {
+        if (!alreadyBlocked) {
           skipped.push({ time, reason: 'Esa hora no estaba bloqueada' });
           continue;
         }
-        await deleteDoc(slotRef);
+        // Quitar el bloqueo: se desactiva el espacio (Gerente no puede borrar, solo Admin).
+        await updateDoc(slotRef, { active: false, status: 'cancelada', updatedAt: now });
         done.push(time);
       }
     }
@@ -2871,9 +2879,11 @@ export async function handleVesoApiRequest<T>(
       const slotSnap = await getDoc(doc(firestoreDb, 'bookingSlots', slotId));
       if (slotSnap.exists()) {
         const existingSlot = slotSnap.data() as OccupiedSlot;
-        if (existingSlot.active && existingSlot.blocked) {
+        const blockedMark = String(existingSlot.bookingId || '');
+        if (existingSlot.active && blockedMark.startsWith('bloqueo:')) {
+          const blockedNote = blockedMark.slice('bloqueo:'.length);
           throw new Error(
-            `La clínica no atiende a las ${scheduledTime} del ${scheduledDate}${existingSlot.note ? ` (${existingSlot.note})` : ''}. Elige otra hora disponible.`
+            `La clínica no atiende a las ${scheduledTime} del ${scheduledDate}${blockedNote ? ` (${blockedNote})` : ''}. Elige otra hora disponible.`
           );
         }
         if (existingSlot.active) {
