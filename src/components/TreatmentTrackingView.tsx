@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard } from 'lucide-react';
+import { Camera, Download, Plus, CheckCircle2, Lock, Search, UserCheck, Award, Phone, CreditCard, Trash2 } from 'lucide-react';
 import { apiRequest, clearETagCache, downloadAuthenticatedCsv } from '../lib/api';
 import { PatientAchievements } from './PatientAchievements';
 import { PatientFeedback } from './PatientFeedback';
@@ -7,6 +7,7 @@ import { formatPhotoDate } from '../lib/vesoPhotos';
 import {
   MAX_TRACKING_PHOTOS,
   archiveTrackingPhoto,
+  deleteTrackingPhoto,
   fetchLegacyPairs,
   groupPhotos,
   loadPhotoUrl,
@@ -224,6 +225,28 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
       setFeedback(err instanceof Error ? err.message : 'No se pudo guardar la etiqueta.');
     } finally {
       setLabelBusy(null);
+    }
+  };
+
+  // Punto 24: Admin y Gerente pueden borrar una foto del paciente, con confirmación.
+  const [photoToDelete, setPhotoToDelete] = useState<TrackingPhoto | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDeletePhoto = async () => {
+    if (!isManager || !photoToDelete || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteTrackingPhoto(photoToDelete);
+      clearETagCache('/api/treatment-logs');
+      onRefresh();
+      setFeedback(`Foto del ${formatPhotoDate(photoToDelete.date)} eliminada.`);
+      setPhotoToDelete(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'No se pudo eliminar la foto.');
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -615,6 +638,19 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                         <div key={photo.key} className="space-y-1.5">
                           <PhotoTile photo={photo} label={isNewest ? 'Después' : 'Antes'} />
                           <div className="flex flex-wrap items-center gap-1">
+                            {isManager && photo.source === 'app' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setPhotoToDelete(photo);
+                                }}
+                                aria-label="Eliminar esta foto"
+                                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg border border-[#e5dce9] bg-white text-[#b3243b] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             {current && !isPatient && (
                               <span
                                 className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
@@ -695,6 +731,38 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {photoToDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5">
+              <p className="text-sm font-bold text-[#412a56]">
+                ¿Estás seguro que deseas eliminar esta foto permanentemente?
+              </p>
+              <p className="text-xs text-[#1d1822]/70">
+                Se borra la foto del {formatPhotoDate(photoToDelete.date)} del tratamiento{' '}
+                {photoToDelete.conditionName}. El avance y su puntaje se conservan.
+              </p>
+              {deleteError && <p className="text-[11px] font-semibold text-[#b3243b]">{deleteError}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPhotoToDelete(null)}
+                  className="min-h-[38px] rounded-xl border border-[#e5dce9] px-4 text-xs font-semibold text-[#412a56] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={handleDeletePhoto}
+                  className="min-h-[38px] rounded-xl bg-[#b3243b] px-4 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {deleteBusy ? 'Eliminando…' : 'Eliminar foto'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>
