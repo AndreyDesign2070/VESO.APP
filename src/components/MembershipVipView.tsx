@@ -1099,6 +1099,33 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         <PaymentProofNotice whatsapp={config.contactWhatsapp} />
       )}
 
+      {/* Punto 41 del Word: la doctora en Membresías, con la tarjeta VESO flotando a su lado */}
+      {memberTab === 'planes' && config.doctorPhotoUrl ? (
+        <div className="relative overflow-hidden rounded-3xl bg-[#f7f2e8] px-5 pt-5 sm:flex sm:items-end sm:gap-4">
+          <div className="relative z-10 pb-4 sm:max-w-[62%] sm:pb-6">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#412a56]/55">Membresía VESO</p>
+            <p className="mt-1 text-xl font-bold leading-tight text-[#412a56] sm:text-2xl">
+              Elige tu plan con la Dra. Verónica Solís Bowen
+            </p>
+            <p className="mt-2 max-w-md text-xs leading-relaxed text-[#1d1822]/70 sm:text-sm">
+              Essential, Gold y Black: los mismos beneficios de siempre, con el descuento de cada nivel.
+            </p>
+          </div>
+          <div className="relative mx-auto w-full sm:mx-0 sm:w-auto sm:shrink-0">
+            <img
+              src={config.doctorPhotoUrl}
+              alt="Dra. Verónica Solís Bowen"
+              className="mx-auto h-44 w-auto object-contain object-bottom sm:h-52"
+            />
+            <div className="absolute left-2 top-6 w-24 rotate-[-8deg] rounded-xl bg-gradient-to-br from-[#412a56] to-[#8e3d63] p-2 text-white shadow-lg sm:left-0 sm:top-10 sm:w-28">
+              <p className="text-[8px] font-bold uppercase tracking-wider text-[#ffb5c0]">VESO Wallet</p>
+              <p className="mt-1 text-[10px] font-bold">Membresía</p>
+              <div className="mt-1 h-1.5 w-6 rounded bg-[#ffb5c0]/70" />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* Planes VIP (AURA / DERMALUX / ELIXIR): el paciente los solicita desde aquí */}
       {memberTab === 'planes' && (config.vipTiers || []).length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
