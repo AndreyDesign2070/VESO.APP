@@ -384,7 +384,9 @@ export interface GoalChecklistItem {
   dueTime?: string;
   dueTimeEnd?: string;
   // Punto 33 del Word: gerencia/admin tambien pueden marcar la tarea como NO completada (X en rojo).
-  status: 'pendiente' | 'marcado' | 'confirmado' | 'no_completada';
+  // Se guarda como status 'pendiente' + notCompletedAt, porque las reglas de Firestore solo permiten
+  // los estados pendiente/marcado/confirmado (asi no hay que publicar reglas nuevas).
+  status: 'pendiente' | 'marcado' | 'confirmado';
   checkedAt: string | null;
   confirmedByName: string | null;
   confirmedAt: string | null;
