@@ -542,7 +542,7 @@ export const TreatmentTrackingView: React.FC<TreatmentTrackingViewProps> = ({
                     </span>
                   </div>
 
-                  <div className={`mt-3 grid gap-2 ${visible.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
                     {visible.map((photo, index) => {
                       const isNewest = index === visible.length - 1;
                       const current = photoLabels.get(photo.mediaId);
