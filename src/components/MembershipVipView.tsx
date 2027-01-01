@@ -18,6 +18,9 @@ import {
   ChevronDown,
   ChevronUp,
   HeartHandshake,
+  Crown,
+  Gem,
+  Star,
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
@@ -1107,7 +1110,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                 <p className={`text-[11px] font-bold uppercase tracking-wider ${dark ? 'text-[#ffb5c0]' : 'text-[#412a56]/70'}`}>
                   Plan VIP
                 </p>
-                <h3 className="mt-0.5 text-lg font-bold">{tier.name}</h3>
+                <h3 className="mt-0.5 flex items-center gap-1.5 text-lg font-bold">
+                  <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${dark ? 'bg-white/15 text-[#f29499]' : 'bg-[#f29499]/20 text-[#3e2b56]'}`}>
+                    {idx === 2 ? <Crown className="h-4 w-4" /> : idx === 1 ? <Gem className="h-4 w-4" /> : <Star className="h-4 w-4" />}
+                  </span>
+                  {tier.name}
+                </h3>
                 <p className="mt-1 text-2xl font-bold tabular-nums">
                   ${Number(tier.monthlyPrice || 0).toFixed(2)}{' '}
                   <span className={`text-xs font-medium ${dark ? 'text-white/75' : 'text-[#412a56]/70'}`}>/ mes</span>
