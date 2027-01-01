@@ -2629,7 +2629,7 @@ export async function handleVesoApiRequest<T>(
           }),
         });
       } else {
-        await handleVesoApiRequest('/api/gift-cards', {
+        const created = await handleVesoApiRequest<{ card?: { id?: string } }>('/api/gift-cards', {
           method: 'POST',
           body: JSON.stringify({
             ownerUserId: r.requesterUserId,
@@ -2641,6 +2641,50 @@ export async function handleVesoApiRequest<T>(
             note: r.familiar === true ? 'VESO Wallet Familiar' : 'Solicitud confirmada',
           }),
         });
+        // Punto 43 ampliado: el regalo que caduco sin usarse no se pierde. Al quedar confirmada
+        // la VESO Wallet, el saldo de los regalos vencidos SIN acreditar se suma a la Wallet,
+        // una sola vez por regalo, y cada regalo queda marcado como ya acreditado.
+        const walletId = String(created?.card?.id || '');
+        if (walletId && r.requesterUserId) {
+          try {
+            const giftsSnap = await getDocs(
+              query(collection(firestoreDb, 'giftCards'), where('ownerUserId', '==', r.requesterUserId), limit(50))
+            );
+            const nowMs = Date.now();
+            for (const g of giftsSnap.docs) {
+              const gift = g.data() as {
+                cardType?: string;
+                balanceUsd?: number;
+                expiresAt?: string;
+                giftCreditAppliedAt?: string | null;
+                giftCreditAppliedToCardId?: string | null;
+              };
+              if (gift.cardType !== 'regalo_temporal') continue;
+              if (gift.giftCreditAppliedAt) continue;
+              const expiresMs = gift.expiresAt ? new Date(gift.expiresAt).getTime() : 0;
+              if (!expiresMs || expiresMs >= nowMs) continue;
+              const giftBalance = Number(gift.balanceUsd || 0);
+              if (giftBalance <= 0) continue;
+              const amount = Number(giftBalance.toFixed(2));
+              await handleVesoApiRequest(`/api/gift-cards/${walletId}/mutate`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  balanceDelta: amount,
+                  note: 'Saldo de tu regalo caducado acreditado en tu VESO Wallet',
+                  idempotencyKey: `regalo_caducado_${g.id}`,
+                }),
+              });
+              await updateDoc(doc(firestoreDb, 'giftCards', g.id), {
+                balanceUsd: 0,
+                giftCreditAppliedAt: nowIso(),
+                giftCreditAppliedToCardId: walletId,
+                updatedAt: nowIso(),
+              }).catch(() => undefined);
+            }
+          } catch {
+            // Si algo falla aqui, la Wallet queda creada igual; el regalo se puede acreditar luego.
+          }
+        }
       }
       if (bonusPts > 0 && r.requesterUserId) {
         const uRef = doc(firestoreDb, 'users', r.requesterUserId);
