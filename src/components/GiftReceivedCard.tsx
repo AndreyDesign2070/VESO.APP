@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Gift, PartyPopper, ArrowRight } from 'lucide-react';
 import type { GiftCardRecord, SiteConfig } from '../lib/types';
+import { VesoDesignImage } from './VesoDesignImage';
 
 // Punto 43 del Word: cuando un paciente regala una Gift Card, el beneficiario ve
 // "TIENES UN REGALO" con el diseno de la tarjeta y un icono de regalo dorado.
@@ -103,14 +104,11 @@ export const GiftReceivedCard: React.FC<GiftReceivedCardProps> = ({ cards, confi
             </>
           )}
         </div>
-        {design && (
-          <img
-            src={design}
-            alt="Diseño de la Gift Card"
-            className="h-20 w-32 shrink-0 rounded-xl object-cover"
-            referrerPolicy="no-referrer"
-          />
-        )}
+        <VesoDesignImage
+          src={design}
+          alt="Diseño de la Gift Card"
+          className="h-20 w-32 shrink-0 rounded-xl object-cover"
+        />
       </div>
       <button
         type="button"
