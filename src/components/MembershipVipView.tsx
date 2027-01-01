@@ -79,6 +79,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
   const [reqAmountUsd, setReqAmountUsd] = useState<string>('');
   const [reqBank, setReqBank] = useState('');
   const [reqReceipt, setReqReceipt] = useState('');
+  const [reqOrderName, setReqOrderName] = useState('');
   const [reqConfirmPassword, setReqConfirmPassword] = useState('');
 
   // Planes y membresías (AURA / DERMALUX / ELIXIR)
@@ -256,6 +257,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     setReqAmountUsd('');
     setReqBank(bankOptions[0] || '');
     setReqReceipt('');
+    setReqOrderName('');
     setReqConfirmPassword('');
     setFeedback(null);
     setShowRequestModal(true);
@@ -269,6 +271,14 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setFeedback({ ok: false, text: 'Ingresa tu nombre completo, cédula válida y el valor en USD (mínimo $1).' });
       return;
     }
+    if (!reqReceipt.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el número de comprobante de la transferencia.' });
+      return;
+    }
+    if (!reqOrderName.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el nombre de la ordenanza (como aparece en la transferencia).' });
+      return;
+    }
     if (!reqConfirmPassword) {
       setFeedback({ ok: false, text: 'Confirma tu contraseña para enviar la solicitud.' });
       return;
@@ -277,7 +287,12 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
     setFeedback(null);
     try {
       const requestType = myVipCard ? 'recarga' : 'nueva';
-      const composed = [reqBank ? `Banco: ${reqBank}` : '', reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '']
+      const composed = [
+        reqBank ? `Banco: ${reqBank}` : '',
+        reqReceipt.trim() ? `Comprobante: ${reqReceipt.trim()}` : '',
+        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
+        reqOrderName.trim() ? `Ordenanza: ${reqOrderName.trim()}` : '',
+      ]
         .filter(Boolean)
         .join(' · ');
       await apiRequest('/api/gift-card-requests', {
@@ -292,6 +307,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           giftCardId: myVipCard?.id,
           paymentBank: reqBank.trim(),
           paymentReceipt: reqReceipt.trim(),
+          paymentOrderName: reqOrderName.trim(),
           paymentNote: composed,
         }),
       });
@@ -420,6 +436,14 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
       setFeedback({ ok: false, text: 'Ingresa tu nombre completo y una cédula válida.' });
       return;
     }
+    if (!reqReceipt.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el número de comprobante de la transferencia.' });
+      return;
+    }
+    if (!reqOrderName.trim()) {
+      setFeedback({ ok: false, text: 'Escribe el nombre de la ordenanza (como aparece en la transferencia).' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -440,6 +464,7 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
           planPrice: selectedPlan.price,
           paymentBank: reqBank.trim(),
           paymentReceipt: reqReceipt.trim(),
+          paymentOrderName: reqOrderName.trim(),
           paymentNote: composed,
         }),
       });
@@ -2069,6 +2094,21 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm tabular-nums focus:border-[#412a56] focus:outline-none"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#412a56]">Nombre de la ordenanza *</label>
+              <input
+                type="text"
+                required
+                value={reqOrderName}
+                onChange={(e) => setReqOrderName(e.target.value)}
+                placeholder="Como aparece en la transferencia"
+                className="mt-1 w-full min-h-[44px] rounded-xl border border-[#e5dce9] px-3.5 text-sm focus:border-[#412a56] focus:outline-none"
+              />
+              <p className="mt-1 text-[10px] text-[#1d1822]/60">
+                Es el nombre de quien hizo la transferencia. Nos sirve para controlar tu pago.
+              </p>
             </div>
 
             {!selectedPlan && (
