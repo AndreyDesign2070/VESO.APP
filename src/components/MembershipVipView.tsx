@@ -668,14 +668,21 @@ export const MembershipVipView: React.FC<MembershipVipViewProps> = ({
         });
         return;
       }
+      const targetName = giftResults.find((u) => u.id === giftTargetId)?.fullName || 'Paciente VESO';
       await apiRequest('/api/gift-cards', {
         method: 'POST',
         body: JSON.stringify({
           ownerUserId: giftTargetId,
+          // Antes no se mandaba el nombre: la tarjeta salia como "Paciente VESO".
+          ownerName: targetName,
           cardType: 'regalo_temporal',
           balanceUsd: amount,
           points: Math.max(0, issuePoints),
           startDate: giftStartDate || undefined,
+          // El aviso del beneficiario muestra quien regala y su dedicatoria tambien
+          // cuando la tarjeta la emite el personal desde el panel.
+          giftFromName: user.fullName,
+          giftMessage: rawNote,
           note: `${rawNote}${paymentParts.length ? ` · ${paymentParts.join(' · ')}` : ''}`,
         }),
       });
