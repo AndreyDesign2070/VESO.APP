@@ -74,7 +74,7 @@ export const GiftReceivedCard: React.FC<GiftReceivedCardProps> = ({ cards, confi
           {gift.expired ? (
             <>
               <h3 className="flex items-center gap-2 text-base font-bold text-[#3e2b56]">
-                <PartyPopper className="h-4 w-4 text-[#f29499]" />
+                <PartyPopper className="h-4 w-4 text-[#e290a5]" />
                 TU GIFT CARD HA CADUCADO
               </h3>
               <p className="mt-1 text-sm text-[#1d1822]/80">
@@ -85,7 +85,7 @@ export const GiftReceivedCard: React.FC<GiftReceivedCardProps> = ({ cards, confi
           ) : (
             <>
               <h3 className="flex items-center gap-2 text-base font-bold text-[#3e2b56]">
-                <PartyPopper className="h-4 w-4 text-[#f29499]" />
+                <PartyPopper className="h-4 w-4 text-[#e290a5]" />
                 ¡TIENES UN REGALO!
               </h3>
               <p className="mt-1 text-sm text-[#1d1822]/80">
