@@ -223,7 +223,7 @@ const SITE_ONLY_KEYS = new Set([
   'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro', 'paymentAccounts', 'banks',
   'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
   'vipMonthlyPrice', 'vipTiers', 'vipBenefitsSummary', 'giftCardImageUrl', 'updatedAt',
-  'skinConditions', 'gallery',
+  'skinConditions', 'gallery', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl',
 ]);
 
 function pickSiteConfigOnly(raw: Record<string, unknown>): Record<string, unknown> {
@@ -1146,7 +1146,7 @@ export async function handleVesoApiRequest<T>(
       'contactWhatsapp', 'contactWhatsapp2', 'contactEmail', 'contactAddress',
       'contactInstagram', 'contactFacebook', 'contactTikTok', 'contactMapUrl', 'paymentIntro',
       'policyTitle', 'policyText', 'dataHandlingTitle', 'dataHandlingText',
-      'giftCardImageUrl',
+      'giftCardImageUrl', 'walletCardImageUrl', 'specialtyCardImageUrl', 'planEssentialImageUrl', 'planGoldImageUrl', 'planBlackImageUrl',
     ]) {
       if (nextSite[strKey] === null || nextSite[strKey] === undefined) {
         nextSite[strKey] = '';
@@ -1188,6 +1188,11 @@ export async function handleVesoApiRequest<T>(
       ['contactEmail', 200, 'Correo'],
       ['contactAddress', 1000, 'Dirección'],
       ['contactInstagram', 500, 'Instagram'],
+      ['walletCardImageUrl', 480000, 'Diseno VESO Wallet'],
+      ['specialtyCardImageUrl', 480000, 'Diseno tarjeta de especialidad'],
+      ['planEssentialImageUrl', 480000, 'Diseno plan Essential'],
+      ['planGoldImageUrl', 480000, 'Diseno plan Gold'],
+      ['planBlackImageUrl', 480000, 'Diseno plan Black'],
       ['contactFacebook', 500, 'Facebook'],
       ['contactTikTok', 500, 'TikTok'],
       ['contactMapUrl', 4000, 'URL del mapa'],
@@ -2890,8 +2895,12 @@ export async function handleVesoApiRequest<T>(
     // Punto 7 del Word: a un paciente inactivo se le bloquea la suma automatica de puntos
     // por canje. El ajuste manual del escaner sigue disponible para el caso raro en el local.
     if (cardOwner.ownerUserId) {
-      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId));
-      const owner = ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
+      // OJO: las reglas de Firestore solo dejan leer el documento de otro usuario al personal.
+      // El colaborador recibe "Missing or insufficient permissions", asi que esta lectura va
+      // como best effort: si no se puede leer, el canje sigue (el aviso de inactivo solo
+      // aparece cuando la lectura si funciona, por ejemplo desde el panel).
+      const ownerSnap = await getDoc(doc(firestoreDb, 'users', cardOwner.ownerUserId)).catch(() => null);
+      const owner = ownerSnap && ownerSnap.exists() ? (ownerSnap.data() as { isActive?: boolean }) : null;
       if (owner && owner.isActive === false) {
         throw new Error('El paciente está inactivo: no se pueden sumar puntos por canje.');
       }
@@ -2909,28 +2918,9 @@ export async function handleVesoApiRequest<T>(
       }
     );
     // Punto 7 del Word: el canje deja una linea corta en el Seguimiento del paciente.
-    if (!applied?.alreadyApplied && cardOwner.ownerUserId && awardPoints > 0) {
-      const logId = makeId('trt');
-      const nowLog = new Date();
-      await setDoc(doc(firestoreDb, 'treatmentLogs', logId), {
-        id: logId,
-        kind: 'puntos',
-        patientUserId: cardOwner.ownerUserId,
-        patientName: cardOwner.ownerName || '',
-        conditionName: 'Puntos VESO',
-        score: 1,
-        title: `Sumaste ${awardPoints} puntos en ${partner.name || 'el aliado'}`,
-        notes: '',
-        photoMediaId: null,
-        photoUrl: null,
-        recordedAt: nowLog.toISOString(),
-        recordedDate: nowLog.toLocaleDateString('es-EC'),
-        recordedTime: nowLog.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }),
-        recordedByUserId: me.id,
-        recordedByName: me.fullName,
-        deletedAt: null,
-      });
-    }
+    // OJO: las reglas solo dejan crear un registro de seguimiento a nombre propio o al personal,
+    // asi que el colaborador no puede escribir aqui. La linea del Seguimiento se arma leyendo
+    // la transaccion del canje que ya queda guardada en la Gift Card (ver TreatmentTrackingView).
     return {
       awardedPoints: awardPoints,
       partnerName: partner.name || 'Colaborador',
