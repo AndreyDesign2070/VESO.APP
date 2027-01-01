@@ -127,6 +127,12 @@ export interface SiteConfig {
   }>;
   vipBenefitsSummary: string[];
   giftCardImageUrl?: string;
+  /** Punto 42: disenos de cada tarjeta, subidos desde Configuracion. */
+  walletCardImageUrl?: string;
+  specialtyCardImageUrl?: string;
+  planEssentialImageUrl?: string;
+  planGoldImageUrl?: string;
+  planBlackImageUrl?: string;
   driveRootFolderId?: string | null;
   driveUsersFolderId?: string | null;
   drivePatientsPhotosFolderId?: string | null;
