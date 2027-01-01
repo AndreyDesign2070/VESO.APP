@@ -33,6 +33,8 @@ export function buildDefaultSiteConfig(now = new Date().toISOString()): SiteConf
     contactEmail: 'vesodermatologia@gmail.com',
     contactAddress: 'Avenida Reales Tamarindos y Atanacio Santos, Portoviejo, Manabí, Ecuador',
     contactInstagram: '',
+    contactFacebook: '',
+    contactTikTok: '',
     contactMapUrl: '',
     paymentIntro:
       'No se procesan pagos dentro de la aplicación. Aquí se mostrarán las cuentas bancarias y códigos QR cuando sean configurados.',
