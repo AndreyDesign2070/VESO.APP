@@ -11,12 +11,26 @@
   --veso-border: #e5dce9;
 }
 
+/* Punto 38 del Word: tipografias de la app.
+   "Peasone" es la fuente de marca: se carga desde /fonts cuando Andrey suba el archivo
+   (public/fonts/Peasone.woff2). Mientras no exista, el navegador usa el respaldo y nada cambia.
+   "Segoe UI Symbol" queda de respaldo para los simbolos en Windows. */
+@font-face {
+  font-family: 'Peasone';
+  src: url('/fonts/Peasone.woff2') format('woff2'), url('/fonts/Peasone.woff') format('woff');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', 'Segoe UI Symbol', system-ui, -apple-system, sans-serif;
     background-color: var(--veso-white);
     color: var(--veso-ink);
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     overflow-x: clip;
     max-width: 100%;
     overscroll-behavior-x: none;
@@ -26,6 +40,15 @@
     overflow-x: clip;
     max-width: 100%;
     overscroll-behavior-x: none;
+  }
+
+  /* Titulos y textos de marca: Peasone primero, con Plus Jakarta Sans de respaldo. */
+  h1,
+  h2,
+  h3,
+  .font-veso-title {
+    font-family: 'Peasone', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.01em;
   }
 
   .font-veso-script {
