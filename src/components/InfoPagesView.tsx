@@ -27,7 +27,7 @@ export const AboutContactView: React.FC<{ config: SiteConfig; mode: 'quienes' | 
     return (
       <div className="space-y-6 veso-fade-in">
         <div className="relative overflow-hidden rounded-3xl bg-[#412a56] text-white">
-          <div className="relative z-10 p-6 sm:max-w-[64%]">
+          <div className="relative z-10 p-6 pb-2 sm:max-w-[64%] sm:pb-6">
             <p className="text-xs font-semibold text-[#e290a5]">{config.tagline}</p>
             <h2 className="mt-1 text-2xl font-bold">{config.aboutTitle || 'VESO Dermatología Integral'}</h2>
             {config.aboutSummary && (
@@ -38,7 +38,7 @@ export const AboutContactView: React.FC<{ config: SiteConfig; mode: 'quienes' | 
             <img
               src={config.mascotImageUrl}
               alt="Dra. Verónica Solís Bowen · VESO Dermatología Integral"
-              className="mx-auto h-52 w-auto object-contain object-bottom sm:absolute sm:bottom-0 sm:right-8 sm:mx-0 sm:h-[86%] sm:max-h-64"
+              className="mx-auto mb-2 h-48 w-auto object-contain object-bottom sm:absolute sm:bottom-0 sm:right-8 sm:mx-0 sm:mb-0 sm:h-[86%] sm:max-h-64"
             />
           ) : null}
         </div>
