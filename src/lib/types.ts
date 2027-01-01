@@ -118,13 +118,23 @@ export interface SiteConfig {
   driveFolderUrls?: Record<string, string>;
 }
 
+export interface SpecialtyDoctor {
+  id: string;
+  name: string;
+  title: string;
+  whatsapp: string;
+}
+
 export interface SpecialtyItem {
   id: string;
   name: string;
   description: string;
+  /** Espejo del primer doctor de `doctors` (compatibilidad con datos y pantallas viejas). */
   doctorName: string;
   doctorTitle: string;
   doctorWhatsapp: string;
+  /** Punto 11 del Word: hasta 3 doctores por especialidad. */
+  doctors?: SpecialtyDoctor[];
   cardImageUrl: string;
   scheduleHint: string;
   isActive: boolean;
