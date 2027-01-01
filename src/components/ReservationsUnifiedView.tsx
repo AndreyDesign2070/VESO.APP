@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, clearETagCache } from '../lib/api';
+import { specialtyIcon } from '../lib/vesoSpecialtyIcons';
 import { PaymentProofNotice } from './PaymentProofNotice';
 import type {
   BookingRecord,
@@ -1138,7 +1139,10 @@ export const ReservationsUnifiedView: React.FC<ReservationsUnifiedViewProps> = (
                       </span>
                       <span className="truncate">{srv.name}</span>
                     </p>
-                    <p className={`mt-1 text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#1d1822]/65'}`}>
+                    <p className={`mt-1 flex items-center gap-1 text-xs ${selected ? 'text-[#ffb5c0]' : 'text-[#1d1822]/65'}`}>
+                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                        {specialtyIcon(specNameById.get(srv.specialtyId) || 'VESO', 'h-3.5 w-3.5')}
+                      </span>
                       {specNameById.get(srv.specialtyId) || 'VESO'}
                       {srv.durationMinutes > 0 ? ` · ${srv.durationMinutes} min` : ''} · +{srv.pointsAwarded} pts
                     </p>
