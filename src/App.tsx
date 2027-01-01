@@ -12,6 +12,7 @@ import {
   BarChart3,
   HeartPulse,
   CheckSquare,
+  MessageSquare,
   Info,
   Phone,
   Wallet,
@@ -90,6 +91,7 @@ const GalleryView = lazy(() => import('./components/GalleryView'));
 const TreatmentTrackingView = lazy(() => import('./components/TreatmentTrackingView'));
 const NotificationsView = lazy(() => import('./components/NotificationsView'));
 const TeamGoalsAgendaView = lazy(() => import('./components/TeamGoalsAgendaView'));
+const SuggestionsView = lazy(() => import('./components/SuggestionsView'));
 const StatsAdminView = lazy(() => import('./components/StatsAdminView'));
 const SettingsGearView = lazy(() => import('./components/SettingsGearView'));
 const UsersManagerView = lazy(() => import('./components/UsersManagerView'));
@@ -114,7 +116,8 @@ type TabId =
   | 'quienes'
   | 'contacto'
   | 'pagos'
-  | 'configuracion';
+  | 'configuracion'
+  | 'sugerencias';
 
 const ROLE_BADGE_LABELS: Record<PublicUser['role'], string> = {
   superadmin: 'SuperAdmin',
@@ -182,6 +185,7 @@ export default function App() {
       'pagos',
       'contacto',
       'configuracion',
+      'sugerencias',
     ]);
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('tab') as TabId | null;
@@ -685,6 +689,7 @@ export default function App() {
     { id: 'quienes', label: 'Quiénes somos', icon: <Info className="h-4 w-4" />, show: true },
     { id: 'pagos', label: 'Pagos y cuentas', icon: <Wallet className="h-4 w-4" />, show: true },
     { id: 'contacto', label: 'Contacto', icon: <Phone className="h-4 w-4" />, show: true },
+    { id: 'sugerencias', label: 'Sugerencias', icon: <MessageSquare className="h-4 w-4" />, show: true },
     { id: 'configuracion', label: 'Configuración', icon: <Settings className="h-4 w-4" />, show: isManager },
   ];
 
@@ -1657,6 +1662,7 @@ export default function App() {
               )}
               {activeTab === 'quienes' && <AboutContactView config={config} mode="quienes" />}
               {activeTab === 'contacto' && <AboutContactView config={config} mode="contacto" />}
+              {activeTab === 'sugerencias' && user && <SuggestionsView user={user} />}
               {activeTab === 'pagos' && <PaymentsInfoView config={config} />}
             </Suspense>
           </ErrorBoundary>
