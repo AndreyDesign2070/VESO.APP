@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, clearETagCache, compressImageToBudget, uploadMediaFile } from '../lib/api';
 import { saveCachedMediaConfig } from '../lib/pwa';
+import { MAX_SPECIALTY_DOCTORS, doctorNamesLabel, specialtyDoctors, withPrimaryDoctor } from '../lib/specialtyDoctors';
 import { connectDrive, errorMessage, saveDriveSettings } from '../lib/vesoDriveSettings';
 import type {
   CollaboratorPartner,
@@ -536,6 +537,10 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         doctorName: newSpecDoc.trim(),
         doctorTitle: '',
         doctorWhatsapp: newSpecWa.trim(),
+        // Punto 11: hasta 3 doctores por especialidad. El del formulario es el primero.
+        doctors: newSpecDoc.trim()
+          ? [{ id: 'doc_1', name: newSpecDoc.trim(), title: '', whatsapp: newSpecWa.trim().replace(/[^\d]/g, '') }]
+          : [],
         description: '',
         scheduleHint: '',
       }),
@@ -592,7 +597,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
     try {
       await apiRequest(`/api/specialties/${editingSpec.id}`, {
         method: 'PUT',
-        body: JSON.stringify(editingSpec),
+        body: JSON.stringify(withPrimaryDoctor(editingSpec)),
       });
       setEditingSpec(null);
       refreshCatalog();
@@ -1413,12 +1418,12 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
                   <p className="text-sm font-bold text-[#412a56]">{s.name}</p>
-                  <p className="text-xs text-[#1d1822]/70">{s.doctorName || 'Sin médico asignado'}</p>
+                  <p className="text-xs text-[#1d1822]/70">{doctorNamesLabel(s)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setEditingSpec({ ...s })}
+                    onClick={() => setEditingSpec({ ...s, doctors: specialtyDoctors(s) })}
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e5dce9] bg-white text-[#412a56] hover:bg-[#f6f3f8] cursor-pointer"
                     aria-label={`Editar ${s.name}`}
                     title="Editar especialidad"
@@ -2289,25 +2294,93 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <label className="text-xs font-semibold text-[#412a56]">Descripción</label>
               <textarea rows={2} value={editingSpec.description} onChange={(e) => setEditingSpec({ ...editingSpec, description: e.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dce9] px-3 py-2 text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-xs font-semibold text-[#412a56]">Doctor(a)</label>
-                <input value={editingSpec.doctorName} onChange={(e) => setEditingSpec({ ...editingSpec, doctorName: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
+            <div className="space-y-2 rounded-2xl border border-[#e5dce9] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#412a56]">Doctores (hasta {MAX_SPECIALTY_DOCTORS})</span>
+                <button
+                  type="button"
+                  disabled={(editingSpec.doctors || []).length >= MAX_SPECIALTY_DOCTORS}
+                  onClick={() =>
+                    setEditingSpec((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            doctors: [
+                              ...(prev.doctors || []),
+                              { id: `doc_${Date.now()}`, name: '', title: '', whatsapp: '' },
+                            ],
+                          }
+                        : prev
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#fff0f3] px-2.5 py-1 text-[11px] font-semibold text-[#412a56] disabled:opacity-40 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[#e290a5]" /> Agregar doctor
+                </button>
               </div>
-              <div>
-                <label className="text-xs font-semibold text-[#412a56]">Cargo / Título</label>
-                <input value={editingSpec.doctorTitle} onChange={(e) => setEditingSpec({ ...editingSpec, doctorTitle: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
-              </div>
+              {(editingSpec.doctors || []).length === 0 && (
+                <p className="text-[11px] text-[#1d1822]/60">Todavía no hay doctores en esta especialidad.</p>
+              )}
+              {(editingSpec.doctors || []).map((doc, index) => (
+                <div key={doc.id || index} className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-xl bg-[#f6f3f8] p-2">
+                  <div className="space-y-2">
+                    <input
+                      value={doc.name}
+                      onChange={(e) =>
+                        setEditingSpec((prev) =>
+                          prev
+                            ? { ...prev, doctors: (prev.doctors || []).map((d, i) => (i === index ? { ...d, name: e.target.value } : d)) }
+                            : prev
+                        )
+                      }
+                      placeholder={index === 0 ? 'Doctor(a) principal' : 'Doctor(a)'}
+                      className="w-full min-h-[40px] rounded-lg border border-[#e5dce9] bg-white px-3 text-sm"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        value={doc.title}
+                        onChange={(e) =>
+                          setEditingSpec((prev) =>
+                            prev
+                              ? { ...prev, doctors: (prev.doctors || []).map((d, i) => (i === index ? { ...d, title: e.target.value } : d)) }
+                              : prev
+                          )
+                        }
+                        placeholder="Cargo / Título"
+                        className="w-full min-h-[40px] rounded-lg border border-[#e5dce9] bg-white px-3 text-sm"
+                      />
+                      <input
+                        value={doc.whatsapp}
+                        onChange={(e) =>
+                          setEditingSpec((prev) =>
+                            prev
+                              ? { ...prev, doctors: (prev.doctors || []).map((d, i) => (i === index ? { ...d, whatsapp: e.target.value } : d)) }
+                              : prev
+                          )
+                        }
+                        placeholder="59399..."
+                        className="w-full min-h-[40px] rounded-lg border border-[#e5dce9] bg-white px-3 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingSpec((prev) =>
+                        prev ? { ...prev, doctors: (prev.doctors || []).filter((_, i) => i !== index) } : prev
+                      )
+                    }
+                    aria-label="Quitar doctor"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5dce9] bg-white text-[#8a2b26] hover:bg-[#fff0f3] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-xs font-semibold text-[#412a56]">WhatsApp Dr.</label>
-                <input value={editingSpec.doctorWhatsapp} onChange={(e) => setEditingSpec({ ...editingSpec, doctorWhatsapp: e.target.value })} placeholder="59399..." className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#412a56]">Horario</label>
-                <input value={editingSpec.scheduleHint} onChange={(e) => setEditingSpec({ ...editingSpec, scheduleHint: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
-              </div>
+            <div>
+              <label className="text-xs font-semibold text-[#412a56]">Horario</label>
+              <input value={editingSpec.scheduleHint} onChange={(e) => setEditingSpec({ ...editingSpec, scheduleHint: e.target.value })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm" />
             </div>
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#fff0f3] border border-[#ffb5c0]/70 p-3">
               <div className="flex items-center gap-3 min-w-0">
