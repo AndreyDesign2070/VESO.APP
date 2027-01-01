@@ -3218,6 +3218,23 @@ export async function handleVesoApiRequest<T>(
     if (r) return r;
   }
 
+  // Punto 8: logros automaticos basicos por numero de visitas (1, 5, 10 y 25).
+  if (pathname === '/api/achievements-auto' && method === 'GET') {
+    const me = await getCurrentProfile();
+    if (!me) return { visits: 0, milestones: [] } as T;
+    const target = String(parsed.searchParams.get('patientUserId') || '').trim();
+    const patientId = target && isOperationalRole(me.role) ? target : me.id;
+    const snap = await getDocs(
+      query(collection(firestoreDb, 'bookings'), where('patientUserId', '==', patientId), limit(300))
+    );
+    const visits = snap.docs
+      .map((d) => d.data() as { deletedAt?: string | null; status?: string })
+      .filter((b) => !b.deletedAt && !['cancelada', 'cancelado'].includes(String(b.status || '').toLowerCase()))
+      .length;
+    const milestones = [1, 5, 10, 25].filter((m) => visits >= m);
+    return { visits, milestones } as T;
+  }
+
   // ---------- 12. TREATMENT LOGS ----------
   if (pathname === '/api/treatment-logs' && method === 'GET') {
     const me = await getCurrentProfile();
