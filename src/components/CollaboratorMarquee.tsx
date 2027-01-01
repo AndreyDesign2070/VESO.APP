@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { CollaboratorPartner } from '../lib/types';
+import { SmartLogo } from './SmartLogo';
 
 interface CollaboratorMarqueeProps {
   collaborators: CollaboratorPartner[];
@@ -27,12 +28,10 @@ export const CollaboratorMarquee: React.FC<CollaboratorMarqueeProps> = ({ collab
               className="flex h-[112px] w-[132px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#e5dce9] bg-white px-2 py-2 text-center transition-colors hover:border-[#e290a5] cursor-pointer veso-bento-card"
             >
               {partner.logoUrl && !brokenLogos[partner.id] ? (
-                <img
+                <SmartLogo
                   src={partner.logoUrl}
                   alt={partner.name}
                   className="h-16 w-16 shrink-0 rounded-xl object-contain"
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
                   onError={() =>
                     setBrokenLogos((prev) => ({ ...prev, [partner.id]: true }))
                   }
