@@ -386,6 +386,8 @@ export interface TreatmentProgressEntry {
   patientUserId: string;
   patientName: string;
   conditionName: string;
+  /** Especialidad a la que pertenece el avance y sus fotos (punto 25). */
+  specialty?: string;
   score: number;
   title: string;
   notes: string;
