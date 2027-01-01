@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { apiRequest, clearETagCache, setAuthToken, uploadMediaFile } from './lib/api';
+import { doctorNamesLabel } from './lib/specialtyDoctors';
 import { firebaseAuth } from './lib/firebase';
 import {
   isRegistrationInFlight,
@@ -1253,7 +1254,7 @@ export default function App() {
                                   {spec.name}
                                 </p>
                                 <p className={`mt-1 font-semibold text-[#e290a5] ${idx === 0 ? 'text-sm' : 'text-xs'}`}>
-                                  {spec.doctorName}
+                                  {doctorNamesLabel(spec, '')}
                                 </p>
                                 <p className={`mt-1 text-[#1d1822]/65 ${idx === 0 ? 'text-xs sm:text-sm' : 'text-xs'}`}>
                                   {spec.scheduleHint}
