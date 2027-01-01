@@ -49,7 +49,9 @@ const PhotoTile: React.FC<PhotoTileProps> = ({ photo, label }) => {
     return () => {
       alive = false;
     };
-  }, [photo.key, photo.mediaId]);
+    // Si la foto viene del sistema anterior, la ubicación llega después del listado:
+    // hay que reintentar cuando aparece.
+  }, [photo.key, photo.mediaId, photo.legacy?.pairId, photo.legacy?.slot]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[#e5dce9] bg-[#f6f3f8]">
