@@ -185,7 +185,10 @@ export interface ServiceItem {
   name: string;
   description: string;
   price: number;
+  /** Puntos que GANA el paciente al comprar el servicio (cifra pequena). */
   pointsAwarded: number;
+  /** Cuanto VALE el servicio en puntos: lo que cuesta cambiarlo por puntos (ej. 1200). */
+  pointsValue?: number;
   durationMinutes: number;
   availableDays: string[];
   availableHours: string[];
