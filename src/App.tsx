@@ -217,6 +217,7 @@ export default function App() {
   const [ptsNewName, setPtsNewName] = useState('');
   const [ptsNewPrice, setPtsNewPrice] = useState(0);
   const [ptsNewPts, setPtsNewPts] = useState(0);
+  const [ptsNewValue, setPtsNewValue] = useState(0);
   const [ptsEditing, setPtsEditing] = useState<ServiceItem | null>(null);
   const [ptsBusy, setPtsBusy] = useState(false);
 
@@ -533,6 +534,7 @@ export default function App() {
           description: '',
           price: Math.max(0, Number(ptsNewPrice) || 0),
           pointsAwarded: Math.max(0, Math.round(Number(ptsNewPts) || 0)),
+          pointsValue: Math.max(0, Math.round(Number(ptsNewValue) || 0)),
           durationMinutes: 0,
           availableDays: [],
           availableHours: [],
@@ -1381,7 +1383,7 @@ export default function App() {
                   {isManager ? (
                     <div className="space-y-4">
                       {/* Formulario rápido para agregar servicio desde Puntos */}
-                      <form onSubmit={handlePtsAddService} className="grid gap-3 rounded-3xl border border-[#ffb5c0] bg-[#fff0f3] p-5 sm:grid-cols-5 items-end">
+                      <form onSubmit={handlePtsAddService} className="grid gap-3 rounded-3xl border border-[#ffb5c0] bg-[#fff0f3] p-5 sm:grid-cols-6 items-end">
                         <div>
                           <label className="text-[11px] font-bold text-[#412a56]">Especialidad</label>
                           <select
@@ -1417,12 +1419,22 @@ export default function App() {
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] font-bold text-[#412a56]">Puntos</label>
+                          <label className="text-[11px] font-bold text-[#412a56]">Puntos que gana</label>
                           <input
                             type="number"
                             min={0}
                             value={ptsNewPts}
                             onChange={(e) => setPtsNewPts(Number(e.target.value) || 0)}
+                            className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-[#412a56]">Valor en puntos</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={ptsNewValue}
+                            onChange={(e) => setPtsNewValue(Number(e.target.value) || 0)}
                             className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums"
                           />
                         </div>
@@ -1454,6 +1466,9 @@ export default function App() {
                                   </div>
                                   <p className="text-xs text-[#1d1822]/65 tabular-nums">
                                     ${s.price.toFixed(2)} · {s.durationMinutes} min / aprox
+                                  </p>
+                                  <p className="text-xs font-semibold text-[#412a56]/70 tabular-nums">
+                                    Vale {s.pointsValue ?? 0} pts · el paciente gana +{s.pointsAwarded} pts
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -1830,7 +1845,7 @@ export default function App() {
                 className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm"
               />
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div>
                 <label className="text-xs font-semibold text-[#412a56]">Precio $</label>
                 <input
@@ -1843,12 +1858,22 @@ export default function App() {
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-[#412a56]">Puntos</label>
+                <label className="text-xs font-semibold text-[#412a56]">Puntos que gana</label>
                 <input
                   type="number"
                   min={0}
                   value={ptsEditing.pointsAwarded}
                   onChange={(e) => setPtsEditing({ ...ptsEditing, pointsAwarded: Number(e.target.value) || 0 })}
+                  className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Valor en puntos</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={ptsEditing.pointsValue ?? 0}
+                  onChange={(e) => setPtsEditing({ ...ptsEditing, pointsValue: Number(e.target.value) || 0 })}
                   className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums"
                 />
               </div>
