@@ -150,6 +150,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvPrice, setNewSrvPrice] = useState(0);
   const [newSrvPts, setNewSrvPts] = useState(0);
+  const [newSrvValue, setNewSrvValue] = useState(0);
   const [newComboTitle, setNewComboTitle] = useState('');
   const [newComboDesc, setNewComboDesc] = useState('');
   const [newComboOrig, setNewComboOrig] = useState(0);
@@ -623,6 +624,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
         description: '',
         price: newSrvPrice,
         pointsAwarded: newSrvPts,
+        pointsValue: newSrvValue,
         durationMinutes: 0,
         availableDays: [],
         availableHours: [],
@@ -1526,7 +1528,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
 
       {section === 'servicios' && (
         <div className="space-y-4 rounded-3xl border border-[#e5dce9] bg-white p-5">
-          <div className="grid gap-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-4 sm:grid-cols-5 items-end">
+          <div className="grid gap-3 rounded-2xl border border-[#ffb5c0]/70 bg-[#fff0f3] p-4 sm:grid-cols-6 items-end">
             <div>
               <label className="text-[11px] font-bold text-[#412a56]">Especialidad</label>
               <select
@@ -1549,8 +1551,12 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <input type="number" min={0} step="0.01" value={newSrvPrice} onChange={(e) => setNewSrvPrice(Number(e.target.value) || 0)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums" />
             </div>
             <div>
-              <label className="text-[11px] font-bold text-[#412a56]">Puntos</label>
+              <label className="text-[11px] font-bold text-[#412a56]">Puntos que gana el paciente</label>
               <input type="number" min={0} value={newSrvPts} onChange={(e) => setNewSrvPts(Number(e.target.value) || 0)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums" />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-[#412a56]">Valor del servicio en puntos</label>
+              <input type="number" min={0} value={newSrvValue} onChange={(e) => setNewSrvValue(Number(e.target.value) || 0)} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] bg-white px-3 text-sm tabular-nums" />
             </div>
             <button type="button" onClick={handleAddService} className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl bg-[#412a56] text-xs font-semibold text-white cursor-pointer">
               <Plus className="h-4 w-4 text-[#ffb5c0]" /> Agregar
@@ -1564,7 +1570,7 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
                   <div>
                     <p className="font-bold text-[#412a56]">{s.name}</p>
                     <p className="text-xs text-[#1d1822]/70 tabular-nums">
-                      {specName} · ${s.price.toFixed(2)} · +{s.pointsAwarded} pts · {s.durationMinutes} min / aprox
+                      {specName} · ${s.price.toFixed(2)} · gana +{s.pointsAwarded} pts · vale {s.pointsValue ?? 0} pts · {s.durationMinutes} min / aprox
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2512,14 +2518,18 @@ export const SettingsGearView: React.FC<SettingsGearViewProps> = ({
               <label className="text-xs font-semibold text-[#412a56]">Descripción</label>
               <textarea rows={2} value={editingSrv.description} onChange={(e) => setEditingSrv({ ...editingSrv, description: e.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dce9] px-3 py-2 text-sm" />
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div>
                 <label className="text-xs font-semibold text-[#412a56]">Precio $</label>
                 <input type="number" min={0} step="0.01" value={editingSrv.price} onChange={(e) => setEditingSrv({ ...editingSrv, price: Number(e.target.value) || 0 })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-[#412a56]">Puntos</label>
+                <label className="text-xs font-semibold text-[#412a56]">Puntos que gana</label>
                 <input type="number" min={0} value={editingSrv.pointsAwarded} onChange={(e) => setEditingSrv({ ...editingSrv, pointsAwarded: Number(e.target.value) || 0 })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-[#412a56]">Valor en puntos</label>
+                <input type="number" min={0} value={editingSrv.pointsValue ?? 0} onChange={(e) => setEditingSrv({ ...editingSrv, pointsValue: Number(e.target.value) || 0 })} className="mt-1 w-full min-h-[42px] rounded-xl border border-[#e5dce9] px-3 text-sm tabular-nums" />
               </div>
               <div>
                 <label className="text-xs font-semibold text-[#412a56]">Minutos / aprox</label>
